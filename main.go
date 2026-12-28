@@ -52,6 +52,15 @@ func openBrowser(url string) error {
 	}
 }
 
+func application(host string) http.Handler {
+	mux := http.NewServeMux()
+	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+		mux.Handle("/local/", &localFiles{host: host, pick: pickDirectory})
+	}
+	mux.Handle("/", editor())
+	return mux
+}
+
 func main() {
 	manual := flag.Bool("no-browser", false, "print the local URL without opening a browser")
 	flag.Parse()
@@ -60,6 +69,9 @@ func main() {
 		log.Fatal(err)
 	}
 	url := "http://" + l.Addr().String() + "/"
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+		url += "?desktop=1"
+	}
 	fmt.Printf("ImageCombination  %s\nKeep this window open. Press Ctrl+C to exit.\n", url)
 	if !*manual {
 		go func() {
@@ -68,6 +80,6 @@ func main() {
 			}
 		}()
 	}
-	server := http.Server{Handler: editor(), ReadHeaderTimeout: 5 * time.Second}
+	server := http.Server{Handler: application(l.Addr().String()), ReadHeaderTimeout: 5 * time.Second}
 	log.Fatal(server.Serve(l))
 }

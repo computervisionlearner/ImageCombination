@@ -1,9 +1,14 @@
 import { Editor, $, color, tag } from './editor.js';
 import { decorate, foldersFromDrop, samples } from './ui.js';
 
+import { desktop, chooseSource, setupOutput, readBlob } from './storage.js';
+import { setupLibrary, addComparison } from './library.js';
+
 decorate();
 const editor = new Editor();
 const sources = [];
+const saveOutput = setupOutput(sources);
+const library = setupLibrary(sources, changeImages, editor);
 let winner = null,
   overlap = false,
   currentWorker,
@@ -99,6 +104,34 @@ function allowReset() {
   );
 }
 
+function changeImages(requested) {
+  const changes = requested.filter(([s, index]) => index !== s.index);
+  if (!changes.length || !allowReset()) return;
+  run('正在切换图片…', async () => {
+    // Commit only after every selected file has decoded successfully.
+    const staged = [];
+    try {
+      for (const [s, index] of changes) {
+        const image = await createImageBitmap(await readBlob(s.files[index]));
+        staged.push({ s, index, image });
+      }
+    } catch {
+      for (const { image } of staged) image.close();
+      const [source, index] = changes[staged.length];
+      throw new Error('无法读取 ' + source.files[index].path + '，已保留当前图组');
+    }
+    for (const { s, index, image } of staged) {
+      s.image.close();
+      s.image = image;
+      s.index = index;
+    }
+    winner = null;
+    editor.reset();
+    if (requested.length === 1) library(changes[0][0]);
+    await align();
+  });
+}
+
 async function add(groups) {
   const failures = [];
   for (const group of groups) {
@@ -111,7 +144,7 @@ async function add(groups) {
     let image;
     for (let j = 0; j < files.length; j++) {
       try {
-        image = await createImageBitmap(files[index].file);
+        image = await createImageBitmap(await readBlob(files[index]));
         break;
       } catch {
         index = (index + 1) % files.length;
@@ -121,7 +154,16 @@ async function add(groups) {
       failures.push(group.name);
       continue;
     }
-    sources.push({ name: group.name, files, index, image, weight: 1, offset: { dx: 0, dy: 0 } });
+    sources.push({
+      name: group.name,
+      destination: group.destination,
+      demo: group.demo,
+      files,
+      index,
+      image,
+      weight: 1,
+      offset: { dx: 0, dy: 0 },
+    });
     winner = null;
     editor.fit = true;
   }
@@ -129,7 +171,14 @@ async function add(groups) {
   if (failures.length) notify('没有可读取的图片：' + failures.join('、'));
 }
 
-$('start').onclick = $('add').onclick = () => $('folder').click();
+$('start').onclick = $('add').onclick = () => {
+  if (!desktop) return $('folder').click();
+  run('请选择模型图像文件夹…', async () => {
+    const group = await chooseSource();
+    if (group) await add([group]);
+  });
+};
+$('webImport').onclick = () => $('folder').click();
 $('folder').onchange = (e) => {
   const files = Array.from(e.target.files, (file) => ({
     file,
@@ -138,7 +187,8 @@ $('folder').onchange = (e) => {
   e.target.value = '';
   if (files.length) run('正在导入…', () => add([{ name: files[0].path.split('/')[0], files }]));
 };
-$('demo').onclick = () => run('正在生成测试图…', async () => add(await samples()));
+$('demo').onclick = () =>
+  run('正在生成测试图…', async () => add((await samples()).map((s) => ({ ...s, demo: true }))));
 window.ondragover = (e) => e.preventDefault();
 window.ondrop = (e) => {
   e.preventDefault();
@@ -161,6 +211,7 @@ function render() {
   $('choice').textContent = winner ? '★ ' + tag(sources.indexOf(winner)) + ' 优胜' : '未标记';
   $('choice').classList.toggle('selected', !!winner);
   $('vote').disabled = !winner;
+  $('settings').disabled = !n;
   $('compose').disabled = !n || !compatible();
   const cols = n === 1 ? 1 : n <= 4 ? 2 : Math.ceil(Math.sqrt(n));
   grid.style.gridTemplateColumns = 'repeat(' + cols + ', minmax(0,1fr))';
@@ -194,23 +245,15 @@ function render() {
       '<span class="name"></span>' +
       (i === 0 ? '<small>基底</small>' : '') +
       '<button title="移除来源" data-icon="close"></button></div><select aria-label="选择图片"></select>';
-    card.querySelector('.name').textContent = s.name;
+    card.querySelector('.name').textContent = s.name + ' · ' + s.files.length + ' 张';
+    card.querySelector('.row').title = '浏览 ' + s.name + ' 中的图片';
     const select = card.querySelector('select');
     s.files.forEach(({ path }, j) => select.add(new Option(path.slice(path.indexOf('/') + 1), j)));
     select.selectedIndex = s.index;
     select.onchange = () => {
       const next = select.selectedIndex;
       select.selectedIndex = s.index;
-      if (!allowReset()) return;
-      run('正在切换图片…', async () => {
-        const image = await createImageBitmap(s.files[next].file);
-        s.image.close();
-        s.image = image;
-        s.index = next;
-        winner = null;
-        editor.reset();
-        await align();
-      });
+      changeImages([[s, next]]);
     };
     card.querySelector('button').onclick = () => {
       if (!allowReset()) return;
@@ -248,11 +291,13 @@ function render() {
       winner = winner === s ? null : s;
       render();
     };
+    addComparison(pane, i, sources, editor);
     decorate(pane);
     decorate(card);
     list.append(card);
     grid.append(pane);
   });
+  library();
   editor.attach([...sources], overlap);
 }
 
@@ -315,7 +360,13 @@ $('compose').onclick = async () => {
   if (!blob) return;
   const { width, height } = sources[0].image;
   $('resolution').textContent = width + ' × ' + height + ' · PNG';
-  $('save').download = 'fusion-' + Date.now() + '.png';
+  await run('正在保存 PNG…', async () => {
+    try {
+      $('savedPath').textContent = await saveOutput(blob);
+    } catch (e) {
+      $('savedPath').textContent = '自动保存失败，可下载 PNG · ' + e.message;
+    }
+  });
   $('save').href = $('image').src = URL.createObjectURL(blob);
   $('image').classList.remove('full');
   $('actual').textContent = '查看原图';

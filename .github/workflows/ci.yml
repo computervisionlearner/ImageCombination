@@ -19,7 +19,8 @@ jobs:
       - run: go build -trimpath -o ImageCombination .
       - run: npm install --no-save --ignore-scripts playwright@1.56.1
       - run: npx playwright install --with-deps chromium
-      - run: node tests/browser.cjs ./ImageCombination
+      - run: go test -c -o ./browser.test
+      - run: IC_TEST_BINARY=./browser.test node tests/browser.cjs ./ImageCombination
   windows:
     needs: test
     runs-on: windows-latest

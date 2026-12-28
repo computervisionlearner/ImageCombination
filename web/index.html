@@ -18,9 +18,14 @@
       </div>
       <span class="subtitle">超分融合工作台</span>
       <div class="spacer"></div>
+      <button id="libraryToggle" title="显示或收起图片列表" data-icon="folder">图片列表</button>
+      <button id="prev" title="全部上一张 (←)">←</button>
+      <button id="next" title="全部下一张 (→)">→</button>
+      <i></i>
       <button id="undo" title="撤销 (Ctrl / ⌘ Z)" data-icon="undo"></button>
       <button id="redo" title="重做 (Ctrl / ⌘ Shift Z)" data-icon="redo"></button>
       <i></i>
+      <button id="settings" title="保存目录和文件名" data-icon="save">保存设置</button>
       <button id="compose" class="primary" data-icon="layers">一键合成</button>
     </header>
     <main>
@@ -31,6 +36,7 @@
         </div>
         <input type="file" webkitdirectory multiple id="folder" hidden />
         <div id="sources"></div>
+        <button id="webImport" title="使用原浏览器方式选择文件夹">浏览器导入</button>
         <section>
           <b>融合设置</b>
           <div class="switch">
@@ -50,6 +56,13 @@
           <button id="vote" class="outline" data-icon="save">导出优胜 JSON</button>
         </section>
       </aside>
+      <div id="library" hidden>
+        <div class="row">
+          <span class="tag" id="folderTag"></span><b id="folderName" class="name"></b
+          ><small id="position"></small>
+        </div>
+        <div id="photos"></div>
+      </div>
       <article>
         <nav>
           <button id="brush" data-icon="brush" title="画笔 (B)"></button>
@@ -133,7 +146,34 @@
         ><button id="close" data-icon="close" title="关闭"></button>
       </div>
       <div class="preview"><img alt="合成结果" id="image" /></div>
-      <a id="save" class="primary" download data-icon="save">下载 PNG</a>
+      <div class="row">
+        <span id="savedPath"></span>
+        <a id="save" class="primary" download data-icon="save">下载 PNG</a>
+      </div>
+    </dialog>
+    <dialog id="options">
+      <b>保存设置</b>
+      <p>保存目录</p>
+      <div class="row">
+        <span id="outputPath"></span><button class="link" id="browse">选择目录</button>
+      </div>
+      <p>文件名</p>
+      <input type="text" id="filename" aria-label="输出文件名" />
+      <p>留空跟随 A 图文件名。重名时自动追加序号，保留已有文件。</p>
+      <p id="saveError"></p>
+      <div class="row">
+        <button id="defaults">恢复默认</button>
+        <div class="spacer"></div>
+        <button id="dismiss">取消</button><button class="primary" id="apply">应用</button>
+      </div>
+    </dialog>
+    <dialog id="parentDialog">
+      <b>授权保存位置</b>
+      <p id="parentHint"></p>
+      <div class="row">
+        <button id="skipParent">仅预览</button
+        ><button class="primary" id="pickParent">选择父目录</button>
+      </div>
     </dialog>
     <dialog id="busy">
       <b id="progress"></b><progress></progress><button id="cancel">取消</button>

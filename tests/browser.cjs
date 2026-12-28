@@ -10,7 +10,7 @@ const assert = require('node:assert/strict');
 async function main() {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'combination-'));
   const server = spawn(process.argv[2], ['-no-browser'], { stdio: ['ignore', 'pipe', 'inherit'] });
-  let browser;
+  let browser, native;
   try {
     const [data] = await once(server.stdout, 'data');
     const url = data.toString().match(/http:\/\/127.0.0.1:\d+\//)[0];
@@ -61,9 +61,35 @@ async function main() {
     await page.mouse.move(x, y);
     await page.mouse.wheel(0, -120);
     await page.waitForFunction((z) => document.querySelector('#zoom').textContent !== z, initial);
+    const zoom = await page.locator('#zoom').textContent();
+    const swap = page.locator('.compare').first().locator('button').first();
+    const sameImage = () =>
+      page.evaluate(() => {
+        const [a, b] = document.querySelectorAll('canvas');
+        return a.toDataURL() === b.toDataURL();
+      });
+    await swap.click();
+    await page.waitForFunction(() => {
+      const [a, b] = document.querySelectorAll('canvas');
+      return a.toDataURL() === b.toDataURL();
+    });
+    assert.equal(await page.locator('#zoom').textContent(), zoom);
+    await canvases.first().click();
+    assert.equal(await page.locator('#undo').isDisabled(), true);
+    await swap.click();
+    await page.waitForFunction(() => {
+      const [a, b] = document.querySelectorAll('canvas');
+      return a.toDataURL() !== b.toDataURL();
+    });
+    assert.equal(await sameImage(), false);
+    await page.mouse.move(x, y);
     await page.mouse.down();
     await page.mouse.move(x + 80, y + 60, { steps: 8 });
     await page.mouse.up();
+    await swap.click();
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('#undo').isDisabled(), false);
+    assert.equal(await swap.getAttribute('aria-pressed'), 'false');
     await click('eraser');
     await page.mouse.click(x, y);
     await click('undo');
@@ -97,9 +123,27 @@ async function main() {
       );
       await idle();
     }
+    const indices = () => page.locator('select').evaluateAll((s) => s.map((e) => e.selectedIndex));
+    await page.locator('.source .row').nth(1).click();
+    await page.locator('#photos button').nth(1).click();
+    await idle();
+    assert.deepEqual(await indices(), [0, 1]);
+    await page.keyboard.press('ArrowRight');
+    await idle();
+    assert.deepEqual(await indices(), [1, 0]);
+    await page.keyboard.press('ArrowLeft');
+    await idle();
+    assert.deepEqual(await indices(), [0, 1]);
+    await page.locator('select').nth(1).selectOption('0');
+    await idle();
     await page.locator('select').nth(1).selectOption('1');
     await idle();
-    await page.locator('.pane button').nth(1).click();
+    await page.locator('.pane [data-icon=star]').nth(1).click();
+    await swap.click();
+    await page.keyboard.press('Escape');
+    page.once('dialog', (dialog) => dialog.dismiss());
+    await page.keyboard.press('ArrowLeft');
+    assert.deepEqual(await indices(), [0, 1]);
     const json = JSON.parse(await download('vote'));
     assert.equal(json.candidates.length, 2);
     assert.equal(json.winner.path, 'modelB/two.png');
@@ -108,10 +152,63 @@ async function main() {
     await page.locator('.source button').first().click();
     await idle();
     assert.equal(await canvases.count(), 1);
+    if (process.env.IC_TEST_BINARY) {
+      native = spawn(process.env.IC_TEST_BINARY, ['-test.run=^TestBrowserLauncher$'], {
+        env: { ...process.env, IC_TEST_DIR: tmp },
+        stdio: ['ignore', 'pipe', 'inherit'],
+      });
+      const [addr] = await once(native.stdout, 'data');
+      await page.goto(addr.toString().trim());
+      await click('start');
+      await idle();
+      await click('add');
+      await idle();
+      assert.deepEqual(await indices(), [0, 0]);
+      await page.keyboard.press('ArrowRight');
+      await idle();
+      assert.deepEqual(await indices(), [1, 1]);
+      for (const name of ['two.png', 'two_1.png']) {
+        await click('compose');
+        await idle();
+        const saved = path.join(tmp, 'combine', name);
+        assert.ok((await page.locator('#savedPath').textContent()).includes(saved));
+        assert.deepEqual(await fs.readFile(saved), await download('save'));
+        await click('close');
+      }
+      await click('add');
+      await idle();
+      assert.equal(await canvases.count(), 3);
+      await click('settings');
+      await click('browse');
+      await page.waitForFunction(() =>
+        document.querySelector('#outputPath').textContent.endsWith('自定义'),
+      );
+      await page.fill('#filename', '方案一');
+      await click('apply');
+      await click('compose');
+      await idle();
+      assert.deepEqual(
+        await fs.readFile(path.join(tmp, '自定义', '方案一.png')),
+        await download('save'),
+      );
+      await click('close');
+      await page.reload();
+      await page.setInputFiles('#folder', path.join(tmp, 'modelA'));
+      await idle();
+      await click('compose');
+      await click('pickParent');
+      await idle();
+      assert.deepEqual(
+        await fs.readFile(path.join(tmp, 'combine', 'one.png')),
+        await download('save'),
+      );
+      await click('close');
+    }
     assert.deepEqual(errors, []);
     console.log('Browser test passed');
   } finally {
     await browser?.close();
+    native?.kill();
     server.kill();
     await fs.rm(tmp, { recursive: true, force: true });
   }

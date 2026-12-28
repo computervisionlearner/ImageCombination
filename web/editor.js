@@ -93,7 +93,13 @@ export class Editor {
     this.refresh();
   }
 
+  compare(view, source) {
+    this.display[view] = source;
+    this.draw();
+  }
+
   attach(sources, overlap) {
+    this.display = sources.map((_, i) => i);
     this.sources = sources;
     this.overlap = overlap;
     this.drag = this.cursor = null;
@@ -110,7 +116,7 @@ export class Editor {
       canvas.onpointerdown = (e) => {
         if (this.drag) return;
         canvas.setPointerCapture(e.pointerId);
-        const pan = this.space || this.tool === 'move' || e.button === 1;
+        const pan = this.display[id] !== id || this.space || this.tool === 'move' || e.button === 1;
         const stroke = {
           id,
           erase: e.button === 2 || this.tool === 'eraser',
@@ -246,8 +252,8 @@ export class Editor {
       ctx.putImageData(rgba, 0, 0);
     }
     document.querySelectorAll('canvas').forEach((canvas, i) => {
-      const { image, offset } = this.sources[i];
-      const pan = this.space || this.tool === 'move' || this.drag?.pan;
+      const { image, offset } = this.sources[this.display[i]];
+      const pan = this.display[i] !== i || this.space || this.tool === 'move' || this.drag?.pan;
       canvas.style.cursor = pan ? 'grab' : 'crosshair';
       const ratio = window.devicePixelRatio || 1;
       const pw = Math.round(w * ratio),
