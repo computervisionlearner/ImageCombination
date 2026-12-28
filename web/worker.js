@@ -1,0 +1,103 @@
+import { register, refine, luminance, masks, halo, fuse } from './core.js';
+
+function surface(w, h) {
+  const ctx = new OffscreenCanvas(w, h).getContext('2d', {
+    willReadFrequently: true,
+    colorSpace: 'srgb',
+  });
+  if (!ctx) throw new Error('无法创建画布，请检查分辨率和可用内存');
+  ctx.imageSmoothingQuality = 'high';
+  return ctx;
+}
+
+function align(images) {
+  const { width: W, height: H } = images[0];
+  const s = Math.min(1, 2048 / Math.max(W, H));
+  const w = Math.max(1, Math.round(W * s)),
+    h = Math.max(1, Math.round(H * s));
+  const ctx = surface(w, h);
+  const sample = (image) => {
+    ctx.clearRect(0, 0, w, h);
+    ctx.drawImage(image, 0, 0, w, h);
+    return luminance(ctx.getImageData(0, 0, w, h).data);
+  };
+  const ref = sample(images[0]);
+  return images.map((image, i) => {
+    if (!i) return { dx: 0, dy: 0 };
+    const shift = register(ref, sample(image), w, h);
+    shift.dx *= W / w;
+    shift.dy *= H / h;
+    if (s < 1 && !shift.uncertain) {
+      const dx = Math.round(shift.dx),
+        dy = Math.round(shift.dy);
+      const size = 48,
+        r = Math.min(9, Math.ceil(1 / s) + 1),
+        pairs = [];
+      const detail = surface(size + 2 * r, size + 2 * r);
+      const patch = (img, x, y, n) => {
+        detail.clearRect(0, 0, n, n);
+        detail.drawImage(img, -x, -y, W, H);
+        return luminance(detail.getImageData(0, 0, n, n).data);
+      };
+      for (let j = 1; j <= 5; j++)
+        for (let k = 1; k <= 5; k++) {
+          const x = Math.round((W * k) / 6) - size / 2,
+            y = Math.round((H * j) / 6) - size / 2;
+          const u = x + dx - r,
+            v = y + dy - r;
+          if (x < 0 || y < 0 || u < 0 || v < 0 || u + size + 2 * r > W || v + size + 2 * r > H)
+            continue;
+          pairs.push([patch(images[0], x, y, size), patch(image, u, v, size + 2 * r)]);
+        }
+      const fine = refine(pairs, size, r);
+      if (!fine.uncertain) return { dx: dx + fine.dx, dy: dy + fine.dy };
+    }
+    return shift;
+  });
+}
+
+async function compose({ images, offsets, strokes, overlap, weights, feather }) {
+  const { width: W, height: H } = images[0];
+  const output = surface(W, H),
+    tile = 768,
+    pad = halo(feather);
+  const ctx = surface(tile + 2 * pad, tile + 2 * pad);
+  let done = 0;
+  for (let y = 0; y < H; y += tile)
+    for (let x = 0; x < W; x += tile) {
+      const left = Math.max(0, x - pad),
+        top = Math.max(0, y - pad);
+      const w = Math.min(W, x + tile + pad) - left,
+        h = Math.min(H, y + tile + pad) - top;
+      function read(i) {
+        const { dx, dy } = offsets[i];
+        ctx.clearRect(0, 0, w, h);
+        ctx.drawImage(images[i], -left - dx, -top - dy, W, H);
+        return ctx.getImageData(0, 0, w, h);
+      }
+      const layers = masks(images.length, strokes, overlap, w, h, 1, -left, -top);
+      const base = read(0);
+      if (layers.some((layer, i) => i > 0 && layer.includes(1)))
+        fuse(base.data, (i) => read(i).data, layers, weights, w, h, feather);
+      output.putImageData(
+        base,
+        left,
+        top,
+        x - left,
+        y - top,
+        Math.min(tile, W - x),
+        Math.min(tile, H - y),
+      );
+      postMessage({ progress: ++done / (Math.ceil(W / tile) * Math.ceil(H / tile)) });
+    }
+  return output.canvas.convertToBlob({ type: 'image/png' });
+}
+
+self.onmessage = async ({ data }) => {
+  try {
+    const result = data.task === 'align' ? align(data.images) : await compose(data);
+    postMessage({ result });
+  } catch (e) {
+    postMessage({ error: e.message });
+  }
+};

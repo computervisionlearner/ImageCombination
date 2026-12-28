@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>ImageCombination · 超分融合工作台</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="style.css" />
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="logo">
+        <svg viewBox="0 0 36 36" fill="none">
+          <path d="M2 23 18 32 34 23M2 17 18 26 34 17" stroke="currentColor" stroke-width="3" />
+          <path d="M1 10 18 1 35 10 18 20Z" fill="currentColor" /></svg
+        >ImageCombination
+      </div>
+      <span class="subtitle">超分融合工作台</span>
+      <div class="spacer"></div>
+      <button id="undo" title="撤销 (Ctrl / ⌘ Z)" data-icon="undo"></button>
+      <button id="redo" title="重做 (Ctrl / ⌘ Shift Z)" data-icon="redo"></button>
+      <i></i>
+      <button id="compose" class="primary" data-icon="layers">一键合成</button>
+    </header>
+    <main>
+      <aside>
+        <div class="sectionHead">
+          <b>图像来源 <small id="count">0</small></b
+          ><button class="link" id="add" data-icon="plus">添加文件夹</button>
+        </div>
+        <input type="file" webkitdirectory multiple id="folder" hidden />
+        <div id="sources"></div>
+        <section>
+          <b>融合设置</b>
+          <div class="switch">
+            <button id="exclusive">互斥选区</button><button id="overlap">重叠加权</button>
+          </div>
+          <p id="hint"></p>
+          <label
+            >接缝羽化<input type="range" id="feather" min="0" max="32" value="8" /><output
+              id="soft"
+            ></output
+          ></label>
+          <label>自动配准<input type="checkbox" checked id="align" /></label>
+          <div class="ref" data-icon="layers">A 图作为颜色基底，填充空白选区</div>
+        </section>
+        <section>
+          <div class="sectionHead"><b>整图评选</b><span id="choice">未标记</span></div>
+          <button id="vote" class="outline" data-icon="save">导出优胜 JSON</button>
+        </section>
+      </aside>
+      <article>
+        <nav>
+          <button id="brush" data-icon="brush" title="画笔 (B)"></button>
+          <button id="eraser" data-icon="eraser" title="橡皮 (E)"></button>
+          <button id="move" data-icon="move" title="平移 (H / 按住空格)"></button>
+          <i></i>
+          <label
+            >笔径<input type="range" min="1" max="512" value="64" id="size" /><input
+              type="number"
+              min="1"
+              max="2048"
+              value="64"
+              id="diameter"
+            />px</label
+          >
+          <i></i>
+          <button id="show" data-icon="eye" title="显示或隐藏所有来源的选区 (M)">蒙版</button>
+          <button id="clear" data-icon="trash" title="清空选区"></button>
+          <div class="spacer"></div>
+          <button id="minus" data-icon="minus" title="缩小"></button>
+          <button id="zoom" title="原始尺寸">100%</button>
+          <button id="plus" data-icon="plus" title="放大"></button>
+          <button id="fit" data-icon="fit" title="适应窗口 (F)"></button>
+        </nav>
+        <div id="grid"></div>
+        <div id="empty">
+          <svg width="152" height="112" viewBox="0 0 152 112" fill="none" stroke-linejoin="round">
+            <g stroke-width="1.5">
+              <rect
+                x="41"
+                y="25"
+                width="85"
+                height="65"
+                rx="8"
+                transform="rotate(13 125 46)"
+                fill="#20373a"
+                stroke="#397067"
+              />
+              <rect
+                x="24"
+                y="21"
+                width="87"
+                height="65"
+                rx="8"
+                transform="rotate(-12 39 53)"
+                fill="#1c3135"
+                stroke="#509989"
+              />
+              <rect x="31" y="27" width="90" height="66" rx="8" fill="#19292e" stroke="#68dec0" />
+              <path
+                d="M32 78 57 53 79 75 96 59 120 83V86Q120 92 113 92H39Q32 92 32 86Z"
+                fill="#28554f"
+                stroke="#68dec0"
+              />
+              <circle cx="85" cy="45" r="6" fill="#68dec0" />
+              <path
+                d="M131 8v14m-7-7h14M12 80v10m-5-5h10"
+                stroke="#77efcc"
+                stroke-linecap="round"
+              />
+            </g>
+          </svg>
+          <h1>对比多张超分图像</h1>
+          <p>逐个添加模型输出文件夹，或将多个文件夹拖到这里</p>
+          <button class="primary" id="start" data-icon="folder">添加文件夹</button>
+          <button class="link" id="demo">试用示例图组 →</button>
+        </div>
+        <footer>
+          <span id="status">等待导入</span>
+          <div class="spacer"></div>
+          滚轮缩放　·　空格拖动平移　·　★ 标记优胜
+        </footer>
+      </article>
+    </main>
+    <div id="toast" hidden></div>
+    <dialog id="result">
+      <div class="sectionHead">
+        <b>合成预览</b><span id="resolution"></span>
+        <div class="spacer"></div>
+        <button id="actual">查看原图</button
+        ><button id="close" data-icon="close" title="关闭"></button>
+      </div>
+      <div class="preview"><img alt="合成结果" id="image" /></div>
+      <a id="save" class="primary" download data-icon="save">下载 PNG</a>
+    </dialog>
+    <dialog id="busy">
+      <b id="progress"></b><progress></progress><button id="cancel">取消</button>
+    </dialog>
+  </body>
+</html>

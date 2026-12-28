@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "createdAt": "2026-12-26T00:00:00.000Z",
+  "candidates": [
+    {
+      "id": "A",
+      "folder": "Model-A",
+      "path": "Model-A/scene.png",
+      "width": 3840,
+      "height": 2160,
+      "bytes": 8321000
+    },
+    {
+      "id": "B",
+      "folder": "Model-B",
+      "path": "Model-B/scene.png",
+      "width": 3840,
+      "height": 2160,
+      "bytes": 9367000
+    }
+  ],
+  "winner": {
+    "id": "B",
+    "folder": "Model-B",
+    "path": "Model-B/scene.png",
+    "width": 3840,
+    "height": 2160,
+    "bytes": 9367000
+  }
+}
