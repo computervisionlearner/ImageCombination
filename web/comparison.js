@@ -106,41 +106,65 @@ export function addComparison(pane, index, sources, editor) {
   head.insertBefore(group, star);
 }
 
-// Keep the PNG and its scroll container mounted. Only draw the visible part
-// of the registered source, so even large photos need one viewport-sized buffer.
+// Use one viewport, one pixel grid and the same sampling filter for both
+// sides of a comparison. Use the same bitmap decoder on both sides too.
 export function setupPreview(sources) {
-  const box = document.querySelector('.previewBox'),
-    viewport = box.querySelector('.preview');
-  const overlay = document.createElement('canvas');
-  overlay.id = 'reference';
-  let current;
+  const viewport = document.querySelector('.preview'),
+    extent = $('previewExtent'),
+    canvas = $('reference');
+  const ctx = canvas.getContext('2d', { colorSpace: 'srgb', willReadFrequently: true });
+  let current = null,
+    bitmap;
   function draw() {
-    if (!current) return;
+    if (!$('result').open || !bitmap) return;
     const { width: W, height: H } = sources[0].image;
-    const { image, offset } = current;
     const w = viewport.clientWidth,
       h = viewport.clientHeight;
     if (!w || !h) return;
     const ratio = window.devicePixelRatio || 1;
-    overlay.width = Math.round(w * ratio);
-    overlay.height = Math.round(h * ratio);
-    overlay.style.width = w + 'px';
-    overlay.style.height = h + 'px';
-    const ctx = overlay.getContext('2d');
-    ctx.scale(overlay.width / w, overlay.height / h);
-    const full = $('image').classList.contains('full');
+    const pw = Math.round(w * ratio),
+      ph = Math.round(h * ratio);
+    if (canvas.width !== pw || canvas.height !== ph) {
+      canvas.width = pw;
+      canvas.height = ph;
+    }
+    canvas.style.width = w + 'px';
+    canvas.style.height = h + 'px';
+    const full = extent.classList.contains('full');
     const s = full ? 1 : Math.min(w / W, h / H);
     const left = full ? -viewport.scrollLeft : (w - W * s) / 2;
     const top = full ? -viewport.scrollTop : (h - H * s) / 2;
+    const { dx, dy } = current?.offset || { dx: 0, dy: 0 };
+    ctx.setTransform(pw / w, 0, 0, ph / h, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    ctx.save();
     ctx.beginPath();
     ctx.rect(left, top, W * s, H * s);
     ctx.clip();
+    ctx.imageSmoothingEnabled = !full;
     ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(image, left - offset.dx * s, top - offset.dy * s, W * s, H * s);
+    ctx.drawImage(current?.image || bitmap, left - dx * s, top - dy * s, W * s, H * s);
+    ctx.restore();
   }
+
+  $('actual').onclick = () => {
+    $('actual').textContent = extent.classList.toggle('full') ? '适应窗口' : '查看原图';
+    draw();
+  };
   viewport.addEventListener('scroll', draw);
   new ResizeObserver(draw).observe(viewport);
-  return () => {
+  $('result').addEventListener('close', () => {
+    current = null;
+    bitmap?.close();
+    bitmap = null;
+    canvas.width = 0;
+  });
+  return (image) => {
+    bitmap = image;
+    extent.style.width = bitmap.width + 'px';
+    extent.style.height = bitmap.height + 'px';
+    extent.classList.remove('full');
+    $('actual').textContent = '查看原图';
     const list = $('previewSources');
     list.replaceChildren();
     viewport.scrollTo(0, 0);
@@ -150,14 +174,7 @@ export function setupPreview(sources) {
         holdButton(source, id, tag(id) + ' · ' + source.name, (enabled) => {
           current = enabled ? source : null;
           $('viewing').textContent = enabled ? '来源 ' + tag(id) : '融合结果';
-          $('image').style.visibility = enabled ? 'hidden' : '';
-          if (enabled) {
-            box.append(overlay);
-            draw();
-          } else {
-            overlay.remove();
-            overlay.width = 0;
-          }
+          draw();
         }),
       );
     });

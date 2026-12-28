@@ -98,6 +98,16 @@ export class Editor {
     this.draw();
   }
 
+  // Grid cells can differ by a fractional CSS pixel. Invert the exact
+  // presentation transform into the shared drawing surface before hit testing.
+  pointer(e) {
+    const rect = e.currentTarget.getBoundingClientRect();
+    return {
+      x: ((e.clientX - rect.left) * this.w) / rect.width,
+      y: ((e.clientY - rect.top) * this.h) / rect.height,
+    };
+  }
+
   attach(sources, overlap) {
     this.display = sources.map((_, i) => i);
     this.sources = sources;
@@ -109,8 +119,10 @@ export class Editor {
     views.forEach((canvas, id) => {
       canvas.onwheel = (e) => {
         e.preventDefault();
-        if (!this.drag)
-          this.zoom(this.scale * Math.exp(-Math.sign(e.deltaY) * 0.15), e.offsetX, e.offsetY);
+        if (!this.drag) {
+          const { x, y } = this.pointer(e);
+          this.zoom(this.scale * Math.exp(-Math.sign(e.deltaY) * 0.15), x, y);
+        }
       };
       canvas.oncontextmenu = (e) => e.preventDefault();
       canvas.onpointerdown = (e) => {
@@ -123,25 +135,25 @@ export class Editor {
           size: this.size,
           points: [],
         };
-        this.drag = { pan, stroke, x: e.clientX, y: e.clientY };
+        this.drag = { pan, stroke, ...this.pointer(e) };
         if (!pan) {
           this.strokes.push(stroke);
           this.future = [];
           this.show = true;
-          this.point(e);
+          this.point(this.drag);
         }
         this.refresh();
       };
       canvas.onpointermove = (e) => {
-        this.cursor = { x: e.offsetX, y: e.offsetY };
+        this.cursor = this.pointer(e);
         const d = this.drag;
         if (d?.pan) {
-          this.cx -= (e.clientX - d.x) / this.scale;
-          this.cy -= (e.clientY - d.y) / this.scale;
-          d.x = e.clientX;
-          d.y = e.clientY;
+          this.cx -= (this.cursor.x - d.x) / this.scale;
+          this.cy -= (this.cursor.y - d.y) / this.scale;
+          d.x = this.cursor.x;
+          d.y = this.cursor.y;
           this.fit = false;
-        } else if (d) this.point(e);
+        } else if (d) this.point(this.cursor);
         this.draw(!!d);
       };
       canvas.onpointerleave = () => {
@@ -156,9 +168,9 @@ export class Editor {
     this.refresh();
   }
 
-  point(e) {
-    const x = (e.offsetX - this.w / 2) / this.scale + this.cx;
-    const y = (e.offsetY - this.h / 2) / this.scale + this.cy;
+  point(position) {
+    const x = (position.x - this.w / 2) / this.scale + this.cx;
+    const y = (position.y - this.h / 2) / this.scale + this.cy;
     const points = this.drag.stroke.points;
     // Snap single-pixel strokes to the image pixel grid.
     points.push(this.size === 1 ? [Math.floor(x) + 0.5, Math.floor(y) + 0.5] : [x, y]);

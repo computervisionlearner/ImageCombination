@@ -32,17 +32,28 @@ async function main() {
     await idle();
     const canvases = page.locator('#grid canvas');
     assert.equal(await canvases.count(), 4);
+    assert.equal(await page.isChecked('#align'), false);
+    assert.ok(
+      (await page.locator('.meta').evaluateAll((els) => els.map((el) => el.title))).every(
+        (t) => t === '采样偏移 0.00, 0.00 px',
+      ),
+    );
+    await click('align');
+    await idle();
+    assert.match(await page.locator('.meta').nth(1).getAttribute('title'), /偏移 3\./);
     console.log(
       'Registration:',
       await page.locator('.meta').evaluateAll((els) => els.map((e) => e.title)),
     );
     if (process.env.PREVIEW) await page.screenshot({ path: process.env.PREVIEW });
     const pixels = () =>
-      page.locator('#image').evaluate(async (image) => {
+      page.locator('#save').evaluate(async (a) => {
+        const image = new Image();
+        image.src = a.href;
         await image.decode();
         const c = document.createElement('canvas');
-        c.width = image.naturalWidth;
-        c.height = image.naturalHeight;
+        c.width = image.width;
+        c.height = image.height;
         const ctx = c.getContext('2d');
         ctx.drawImage(image, 0, 0);
         return [ctx.getImageData(0, 0, 100, 100), ctx.getImageData(700, 400, 300, 250)].map(
@@ -53,6 +64,26 @@ async function main() {
     await click('compose');
     await idle();
     const baseline = await pixels();
+    // No strokes: the output is A. Compare the rendered viewport byte-for-byte.
+    const ref = page.locator('#reference');
+    const screen = () => ref.evaluate((c) => c.toDataURL());
+    const sourceA = page.locator('#previewSources button').first();
+    for (const full of [false, true]) {
+      if (full) {
+        await click('actual');
+        await page.locator('.preview').evaluate((el) => el.scrollTo(76, 103));
+        await page.waitForFunction(() => document.querySelector('.preview').scrollTop === 103);
+      }
+      await sourceA.hover();
+      await page.evaluate(
+        () => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))),
+      );
+      const original = await screen();
+      await page.mouse.down();
+      assert.ok(original === (await screen()), 'identical pixels expected while comparing A');
+      await page.mouse.up();
+      assert.ok(original === (await screen()), 'release should restore output');
+    }
     await click('close');
     const initial = await page.locator('#zoom').textContent();
     const pane = await canvases.nth(1).boundingBox();
@@ -131,7 +162,7 @@ async function main() {
           await page.locator('#viewing').textContent(),
           '来源 ' + String.fromCharCode(65 + i),
         );
-        assert.equal(await page.locator('#image').isVisible(), false);
+        assert.equal(await page.locator('#reference').isVisible(), true);
         const sample = await page.locator('#reference').evaluate((el) => {
           const rect = el.getBoundingClientRect(),
             frame = document.querySelector('.preview').getBoundingClientRect();
@@ -145,8 +176,8 @@ async function main() {
         samples.add(sample);
         await page.mouse.move(5, 5);
         await page.mouse.up();
-        assert.equal(await page.locator('#image').isVisible(), true);
-        assert.equal(await page.locator('#reference').count(), 0);
+        assert.equal(await page.locator('#viewing').textContent(), '融合结果');
+        assert.equal(await page.locator('#reference').isVisible(), true);
         assert.deepEqual(await scroll(), position);
         assert.equal(await page.locator('#save').getAttribute('href'), href);
       }
@@ -156,7 +187,7 @@ async function main() {
     await page.keyboard.down('Enter');
     assert.equal(await page.locator('#reference').count(), 1);
     await page.keyboard.up('Enter');
-    assert.equal(await page.locator('#reference').count(), 0);
+    assert.equal(await page.locator('#reference').isVisible(), true);
     assert.deepEqual(await pixels(), fused);
     const png = await download('save');
     assert.equal(png.readUInt32BE(16), 1440);

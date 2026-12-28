@@ -48,7 +48,9 @@
               id="soft"
             ></output
           ></label>
-          <label>自动配准<input type="checkbox" checked id="align" /></label>
+          <label title="默认保留同尺寸图片的原始坐标。仅当来源存在平移时开启。"
+            >自动配准<input type="checkbox" id="align"
+          /></label>
           <div class="ref" data-icon="layers">A 图作为颜色基底，填充空白选区</div>
         </section>
         <section>
@@ -151,7 +153,8 @@
         <div id="previewSources"></div>
       </div>
       <div class="previewBox">
-        <div class="preview"><img alt="合成结果" id="image" /></div>
+        <div class="preview"><div id="previewExtent" aria-hidden="true"></div></div>
+        <canvas id="reference" aria-label="合成结果与来源对比"></canvas>
       </div>
       <div class="row">
         <span id="savedPath"></span>

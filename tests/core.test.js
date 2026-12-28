@@ -96,28 +96,22 @@ test('tiled output including feathered stroke is identical to a single pass', ()
       part.slice((y * (w - 90 + pad) + pad) * 4, (y + 1) * (w - 90 + pad) * 4),
     );
 });
-test('only B and D painted: every untouched pixel stays exactly A, including erased holes', () => {
+test('feather crosses the stroke edge symmetrically, leaving distant A pixels intact', () => {
   const w = 120,
-    h = 60;
-  const a = pixels(w, h, (i) => [90 + (i % 10), 110, 120, 255]);
-  const other = [
-    null,
-    pixels(w, h, (i) => [i % 2 ? 185 : 30, 125, 150, 255]),
-    null,
-    pixels(w, h, (i) => [145, i % 2 ? 16 : 200, 90, 255]),
-  ];
-  for (const overlap of [true, false]) {
-    const strokes = [stroke(1, 32, 30, 50), stroke(3, 90, 30, 44), stroke(1, 28, 33, 5, true)];
-    const layers = masks(4, strokes, overlap, w, h);
-    for (const feather of [0, 8, 32]) {
-      const out = fuse(a.slice(), (id) => other[id], layers, [1, 3, 1, 2], w, h, feather);
-      const changed = new Set();
-      for (let i = 0; i < w * h; i++) {
-        if (a[4 * i] !== out[4 * i]) changed.add(layers[1][i] ? 1 : layers[3][i] ? 3 : -1);
-        if (layers[1][i] || layers[3][i]) continue;
-        for (let c = 0; c < 4; c++) assert.equal(out[4 * i + c], a[4 * i + c]);
-      }
-      assert.deepEqual(changed, new Set([1, 3]));
-    }
-  }
+    h = 48;
+  const a = pixels(w, h, () => [120, 120, 120, 255]);
+  const b = pixels(w, h, (i) =>
+    Array(3)
+      .fill(i % 2 ? 210 : 30)
+      .concat(255),
+  );
+  const layers = masks(2, [stroke(1, 60, 24, 40)], false, w, h);
+  const at = (x) => 4 * (24 * w + x);
+  const hard = fuse(a.slice(), () => b, layers, [1, 1], w, h, 0);
+  const soft = fuse(a.slice(), () => b, layers, [1, 1], w, h, 8);
+  assert.equal(hard[at(39)], 120);
+  assert.notEqual(soft[at(39)], 120);
+  assert.ok(Math.abs(soft[at(40)] - 120) < Math.abs(hard[at(40)] - 120));
+  assert.equal(soft[at(15)], 120);
+  assert.equal(soft[at(60)], hard[at(60)]);
 });

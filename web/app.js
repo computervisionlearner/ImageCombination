@@ -231,7 +231,13 @@ function render() {
       (n < 2
         ? ''
         : !$('align').checked
-          ? '配准已关闭'
+          ? sources.every(
+              (s) =>
+                s.image.width === sources[0].image.width &&
+                s.image.height === sources[0].image.height,
+            )
+            ? '原坐标 · 无位移'
+            : '按 A 图尺寸缩放'
           : sources.some((s) => s.offset.uncertain)
             ? '部分来源未配准'
             : '已配准');
@@ -363,25 +369,28 @@ $('compose').onclick = async () => {
   if (!blob) return;
   const { width, height } = sources[0].image;
   $('resolution').textContent = width + ' × ' + height + ' · PNG';
-  await run('正在保存 PNG…', async () => {
+  const image = await run('正在保存 PNG…', async () => {
     try {
       $('savedPath').textContent = await saveOutput(blob);
     } catch (e) {
       $('savedPath').textContent = '自动保存失败，可下载 PNG · ' + e.message;
     }
+    $('progress').textContent = '正在准备预览…';
+    return createImageBitmap(blob);
   });
-  $('save').href = $('image').src = URL.createObjectURL(blob);
-  $('image').classList.remove('full');
-  $('actual').textContent = '查看原图';
-  preview();
+  $('save').href = URL.createObjectURL(blob);
+  if (!image) {
+    $('save').click();
+    URL.revokeObjectURL($('save').href);
+    return;
+  }
+  preview(image);
   $('result').showModal();
 };
-$('actual').onclick = () =>
-  ($('actual').textContent = $('image').classList.toggle('full') ? '适应窗口' : '查看原图');
 $('close').onclick = () => $('result').close();
 $('result').onclose = () => {
   releaseComparison();
-  URL.revokeObjectURL($('image').src);
-  $('image').removeAttribute('src');
+  URL.revokeObjectURL($('save').href);
+  $('save').removeAttribute('href');
 };
 render();

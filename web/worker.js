@@ -72,7 +72,15 @@ async function compose({ images, offsets, strokes, overlap, weights, feather }) 
       function read(i) {
         const { dx, dy } = offsets[i];
         ctx.clearRect(0, 0, w, h);
-        ctx.drawImage(images[i], -left - dx, -top - dy, W, H);
+        const image = images[i];
+        if (dx === 0 && dy === 0 && image.width === W && image.height === H) {
+          // Copy the integer source rectangle directly, without any scaling.
+          ctx.imageSmoothingEnabled = false;
+          ctx.drawImage(image, left, top, w, h, 0, 0, w, h);
+        } else {
+          ctx.imageSmoothingEnabled = true;
+          ctx.drawImage(image, -left - dx, -top - dy, W, H);
+        }
         return ctx.getImageData(0, 0, w, h);
       }
       const layers = masks(images.length, strokes, overlap, w, h, 1, -left, -top);
