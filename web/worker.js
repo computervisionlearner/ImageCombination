@@ -1,3 +1,4 @@
+import { MaskPalette } from './mask.js';
 import { register, refine, luminance, masks, halo, fuse } from './core.js';
 
 function surface(w, h) {
@@ -56,9 +57,11 @@ function align(images) {
   });
 }
 
-async function compose({ images, offsets, strokes, overlap, weights, feather }) {
+async function compose({ images, offsets, strokes, overlap, weights, feather, colors, verify }) {
   const { width: W, height: H } = images[0];
-  const output = surface(W, H),
+  const output = verify ? null : surface(W, H),
+    palette = new MaskPalette(colors),
+    mask = verify ? null : surface(W, H),
     tile = 768,
     pad = halo(feather);
   const ctx = surface(tile + 2 * pad, tile + 2 * pad);
@@ -84,6 +87,17 @@ async function compose({ images, offsets, strokes, overlap, weights, feather }) 
         return ctx.getImageData(0, 0, w, h);
       }
       const layers = masks(images.length, strokes, overlap, w, h, 1, -left, -top);
+      const tw = Math.min(tile, W - x),
+        th = Math.min(tile, H - y);
+      const rgba = palette.tile(layers, w, x - left, y - top, tw, th);
+      if (verify) {
+        ctx.clearRect(0, 0, tw, th);
+        ctx.drawImage(verify, x, y, tw, th, 0, 0, tw, th);
+        const data = ctx.getImageData(0, 0, tw, th).data;
+        if (!data.every((v, i) => v === rgba[i])) throw new Error('蒙版 PNG 与 JSON 的选区不一致');
+        continue;
+      }
+      mask.putImageData(new ImageData(rgba, tw, th), x, y);
       const base = read(0);
       if (layers.some((layer, i) => i > 0 && layer.includes(1)))
         fuse(base.data, (i) => read(i).data, layers, weights, w, h, feather);
@@ -98,7 +112,12 @@ async function compose({ images, offsets, strokes, overlap, weights, feather }) 
       );
       postMessage({ progress: ++done / (Math.ceil(W / tile) * Math.ceil(H / tile)) });
     }
-  return output.canvas.convertToBlob({ type: 'image/png' });
+  if (verify) return palette.legend;
+  return {
+    blob: await output.canvas.convertToBlob(),
+    mask: await mask.canvas.convertToBlob(),
+    legend: palette.legend,
+  };
 }
 
 self.onmessage = async ({ data }) => {

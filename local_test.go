@@ -108,3 +108,70 @@ func TestCombineCanBeReimported(t *testing.T) {
 		t.Fatal(d, err)
 	}
 }
+
+func TestProjectCollisionsAndRollback(t *testing.T) {
+	root := t.TempDir()
+	dir := describeFolder(filepath.Join(root, "base"), "source")
+	if dir.Mask != filepath.Join(root, "mask") {
+		t.Fatal(dir)
+	}
+	if err := os.Mkdir(dir.Mask, 0755); err != nil {
+		t.Fatal(err)
+	}
+	original := filepath.Join(dir.Mask, "图.json")
+	if err := os.WriteFile(original, []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	record := "{}"
+	next := func(kind string) (io.Reader, error) {
+		if kind == "record" {
+			return bytes.NewBufferString(record), nil
+		}
+		return bytes.NewBufferString("\x89PNG\r\n\x1a\n"), nil
+	}
+	paths, err := saveSet(dir.Output, dir.Mask, "图.png", next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key, path := range paths {
+		suffix := ".png"
+		if key == "record" {
+			suffix = ".json"
+		}
+		if filepath.Base(path) != "图_1"+suffix {
+			t.Error(path)
+		}
+		if _, err := os.Stat(path); err != nil {
+			t.Error(err)
+		}
+	}
+	record = "not JSON"
+	if _, err := saveSet(dir.Output, dir.Mask, "图.png", next); err == nil {
+		t.Fatal("accepted invalid record")
+	}
+	for path, want := range map[string]int{dir.Output: 1, dir.Mask: 3} {
+		got, err := os.ReadDir(path)
+		if err != nil || len(got) != want {
+			t.Fatal(path, got, err)
+		}
+	}
+	if got, err := os.ReadFile(original); err != nil || string(got) != "keep" {
+		t.Fatal("overwritten record")
+	}
+}
+
+func TestCustomOutputReimport(t *testing.T) {
+	d := describeFolder(t.TempDir(), "output")
+	if _, err := saveSet(d.Output, d.Mask, "图.png", func(kind string) (io.Reader, error) {
+		if kind == "record" {
+			return bytes.NewBufferString("{}"), nil
+		}
+		return bytes.NewBufferString("\x89PNG\r\n\x1a\n"), nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	group, err := indexFolder(d.Output, "source")
+	if err != nil || len(group.Files) != 1 || group.Files[0].Path != "图.png" {
+		t.Fatal(group, err)
+	}
+}

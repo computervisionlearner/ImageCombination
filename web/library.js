@@ -115,6 +115,7 @@ export function setupLibrary(sources, change, editor) {
       };
       if (!columns.has(s)) columns.set(s, createColumn(s));
       const column = columns.get(s);
+      if (photos.children[i] !== column) photos.insertBefore(column, photos.children[i]);
       column.style.setProperty('--color', color(i));
       column.querySelector('.tag').textContent = tag(i);
       column.querySelector('.position').textContent = s.index + 1 + ' / ' + s.files.length;

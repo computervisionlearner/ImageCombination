@@ -2,12 +2,16 @@ import { Editor, $, color, tag } from './editor.js';
 import { decorate, foldersFromDrop, samples } from './ui.js';
 
 import { desktop, chooseSource, setupOutput, readBlob } from './storage.js';
+import { describeProject, readProject } from './project.js';
+import { groupOrders, reorder, enableSort } from './order.js';
 import { setupLibrary } from './library.js';
 import { addComparison, setupPreview, releaseComparison } from './comparison.js';
 
 decorate();
 const editor = new Editor();
 const sources = [];
+const orders = groupOrders(sources);
+let serial = 0;
 const saveOutput = setupOutput(sources);
 const preview = setupPreview(sources);
 const library = setupLibrary(sources, changeImages, editor);
@@ -129,6 +133,7 @@ function changeImages(requested) {
     }
     winner = null;
     editor.reset();
+    orders.restore();
     if (requested.length === 1) library(changes[0][0]);
     await align();
   });
@@ -137,7 +142,18 @@ function changeImages(requested) {
 async function add(groups) {
   const failures = [];
   for (const group of groups) {
+    const paths = new Set(group.files.map((f) => f.path));
     const files = group.files
+      .filter((f) => {
+        // A custom output folder may contain its own mask subfolder.
+        const prefix = group.name + '/mask/';
+        return (
+          !f.path.endsWith('.png') ||
+          !f.path.startsWith(prefix) ||
+          !paths.has(group.name + '/' + f.path.slice(prefix.length)) ||
+          !paths.has(f.path.replace(/\.png$/i, '.json'))
+        );
+      })
       .filter((f) => /\.(jpe?g|png|webp|bmp|avif)$/i.test(f.file.name))
       .sort((a, b) => a.path.localeCompare(b.path, undefined, { numeric: true }));
     const preferred = sources[0]?.files[sources[0].index].file.name;
@@ -157,6 +173,7 @@ async function add(groups) {
       continue;
     }
     sources.push({
+      serial: serial++,
       name: group.name,
       destination: group.destination,
       demo: group.demo,
@@ -169,6 +186,7 @@ async function add(groups) {
     winner = null;
     editor.fit = true;
   }
+  if (groups.length > failures.length) orders.remember();
   await align();
   if (failures.length) notify('没有可读取的图片：' + failures.join('、'));
 }
@@ -197,8 +215,59 @@ $('demo').onclick = () =>
 window.ondragover = (e) => e.preventDefault();
 window.ondrop = (e) => {
   e.preventDefault();
+  if (!Array.from(e.dataTransfer.types).includes('Files')) return;
+  const files = Array.from(e.dataTransfer.files);
+  if (
+    files.length === 2 &&
+    files.some((f) => /\.json$/i.test(f.name)) &&
+    files.some((f) => /\.png$/i.test(f.name))
+  )
+    return importMask(files);
   run('正在读取文件夹…', async () => add(await foldersFromDrop(e.dataTransfer.items)));
 };
+
+function moveSource(from, to) {
+  run('正在调整来源顺序…', async () => {
+    reorder(sources, from, to, editor);
+    orders.remember();
+    if (from === 0 || to === 0) await align();
+    else render();
+  });
+}
+
+$('importMask').onclick = () => {
+  if (!sources.length) return notify('请先添加合成时使用的原始文件夹');
+  notify('请同时选择 mask 目录中同一版本的 PNG 和 JSON');
+  $('maskFiles').click();
+};
+$('maskFiles').onchange = (e) => {
+  const files = Array.from(e.target.files);
+  e.target.value = '';
+  importMask(files);
+};
+function importMask(files) {
+  if (!files.length || !allowReset()) return;
+  run('正在核对蒙版和原图…', async () => {
+    const { p, staged } = await readProject(files, sources, worker);
+    const order = staged.map(({ source, ...values }) => {
+      if (source.image !== values.image) source.image.close();
+      Object.assign(source, values);
+      return source;
+    });
+    sources.splice(0, sources.length, ...order);
+    orders.remember();
+    winner = null;
+    overlap = p.overlap;
+    $('align').checked = p.align;
+    $('feather').value = p.feather;
+    $('feather').oninput();
+    editor.strokes = p.strokes;
+    editor.future = [];
+    editor.fit = editor.show = true;
+    render();
+    notify('已恢复 ' + p.strokes.length + ' 笔选区，可继续编辑');
+  });
+}
 
 function render() {
   releaseComparison();
@@ -259,6 +328,7 @@ function render() {
       '<button title="移除来源" data-icon="close"></button></div><select aria-label="选择图片"></select>';
     card.querySelector('.name').textContent = s.name + ' · ' + s.files.length + ' 张';
     card.querySelector('.row').title = '浏览 ' + s.name + ' 中的图片';
+    enableSort(card, i, moveSource);
     const select = card.querySelector('select');
     s.files.forEach(({ path }, j) => select.add(new Option(path.slice(path.indexOf('/') + 1), j)));
     select.selectedIndex = s.index;
@@ -273,6 +343,7 @@ function render() {
         winner = null;
         editor.reset();
         sources.splice(i, 1);
+        orders.remember();
         render();
         s.image.close();
         await align();
@@ -360,8 +431,9 @@ $('vote').onclick = () => {
 
 $('compose').onclick = async () => {
   if (!editor.strokes.length) notify('尚无选区，将输出 A 图');
-  const blob = await run('正在融合细节…', () =>
+  const result = await run('正在融合细节…', () =>
     worker('compose', {
+      colors: sources.map((_, i) => color(i)),
       offsets: sources.map((s) => s.offset),
       strokes: editor.strokes,
       overlap,
@@ -369,14 +441,23 @@ $('compose').onclick = async () => {
       feather: +$('feather').value,
     }),
   );
-  if (!blob) return;
+  if (!result) return;
+  const { blob, mask, legend } = result;
+  const record = describeProject(
+    sources,
+    editor.strokes,
+    overlap,
+    +$('feather').value,
+    $('align').checked,
+    legend,
+  );
   const { width, height } = sources[0].image;
   $('resolution').textContent = width + ' × ' + height + ' · PNG';
   const image = await run('正在保存 PNG…', async () => {
     try {
-      $('savedPath').textContent = await saveOutput(blob);
+      $('savedPath').textContent = await saveOutput({ image: blob, mask, record });
     } catch (e) {
-      $('savedPath').textContent = '自动保存失败，可下载 PNG · ' + e.message;
+      $('savedPath').textContent = '自动保存未完成，可分别下载三个文件 · ' + e.message;
     }
     $('progress').textContent = '正在准备预览…';
     return createImageBitmap(blob);
@@ -387,13 +468,17 @@ $('compose').onclick = async () => {
     URL.revokeObjectURL($('save').href);
     return;
   }
+  $('saveMask').href = URL.createObjectURL(mask);
+  $('saveRecord').href = URL.createObjectURL(record);
   preview(image);
   $('result').showModal();
 };
 $('close').onclick = () => $('result').close();
 $('result').onclose = () => {
   releaseComparison();
-  URL.revokeObjectURL($('save').href);
-  $('save').removeAttribute('href');
+  for (const id of ['save', 'saveMask', 'saveRecord']) {
+    URL.revokeObjectURL($(id).href);
+    $(id).removeAttribute('href');
+  }
 };
 render();

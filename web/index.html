@@ -57,8 +57,19 @@
           </button>
         </div>
         <input type="file" webkitdirectory multiple id="folder" hidden />
+        <div class="sortHint">拖动文件夹标题排序 · 首位为基底</div>
         <div id="sources"></div>
-        <button id="webImport" title="使用原浏览器方式选择文件夹">浏览器导入</button>
+        <input id="maskFiles" type="file" multiple accept=".png,.json" hidden />
+        <div class="row imports">
+          <button
+            id="importMask"
+            title="添加原始文件夹后，同时选择 mask 下配套的 PNG 和 JSON"
+            data-icon="layers"
+          >
+            导入蒙版
+          </button>
+          <button id="webImport" title="使用原浏览器方式选择文件夹">浏览器导入</button>
+        </div>
         <section>
           <b>融合设置</b>
           <div class="switch">
@@ -195,6 +206,8 @@
       </div>
       <div class="row">
         <span id="savedPath"></span>
+        <a id="saveMask" download>蒙版 PNG</a>
+        <a id="saveRecord" download>蒙版 JSON</a>
         <a id="save" class="primary" download data-icon="save">下载 PNG</a>
       </div>
     </dialog>
@@ -207,7 +220,10 @@
       </div>
       <p>文件名</p>
       <input type="text" id="filename" aria-label="输出文件名" />
-      <p>留空跟随 A 图文件名。重名时自动追加序号，保留已有文件。</p>
+      <p>
+        留空跟随 A 图文件名。重名时整组追加序号。蒙版 PNG 和 JSON 默认写入与 combine 并列的
+        mask，自选目录时写入该目录内的 mask。
+      </p>
       <p id="saveError"></p>
       <div class="row">
         <button id="defaults">恢复默认</button>

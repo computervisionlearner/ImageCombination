@@ -12,7 +12,12 @@ async function main() {
   const server = spawn(process.argv[2], ['-no-browser'], { stdio: ['ignore', 'pipe', 'inherit'] });
   let browser, native;
   try {
-    const [data] = await once(server.stdout, 'data');
+    const [data] = await Promise.race([
+      once(server.stdout, 'data'),
+      once(server, 'exit').then(() => {
+        throw new Error('Launcher exited before startup');
+      }),
+    ]);
     const url = data.toString().match(/http:\/\/127.0.0.1:\d+\//)[0];
     browser = await chromium.launch({ executablePath: process.env.CHROME });
     const page = await browser.newPage({ viewport: { width: 1440, height: 930 } });
@@ -226,6 +231,54 @@ async function main() {
     const png = await download('save');
     assert.equal(png.readUInt32BE(16), 1440);
     assert.equal(png.readUInt32BE(20), 900);
+    const maskBuffer = await download('saveMask');
+    const recordBuffer = await download('saveRecord');
+    const savedProject = JSON.parse(recordBuffer);
+    assert.equal(savedProject.sources[1].weight, 3);
+    assert.equal(savedProject.align, true);
+    assert.ok(savedProject.overlap);
+    assert.ok(savedProject.strokes.length >= 3);
+    await click('close');
+    await page.reload();
+    await click('demo');
+    await idle();
+    const importPair = async (mask, record) => {
+      await page.setInputFiles('#maskFiles', [
+        { name: 'saved.json', mimeType: 'application/json', buffer: record },
+        { name: 'saved.png', mimeType: 'image/png', buffer: mask },
+      ]);
+      await idle();
+    };
+    await importPair(png, recordBuffer);
+    assert.match(await page.textContent('#toast'), /不一致/);
+    assert.equal(await page.isChecked('#align'), false);
+    await page.evaluate(
+      ([mask, record]) => {
+        const transfer = new DataTransfer();
+        for (const [base64, name] of [
+          [mask, 'chart.png'],
+          [record, 'chart.json'],
+        ]) {
+          const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+          transfer.items.add(new File([bytes], name));
+        }
+        window.dispatchEvent(new DragEvent('drop', { dataTransfer: transfer }));
+      },
+      [maskBuffer.toString('base64'), recordBuffer.toString('base64')],
+    );
+    await idle();
+    assert.equal(await page.isChecked('#align'), true);
+    assert.equal(await page.locator('.source input').nth(1).inputValue(), '3');
+    await click('compose');
+    await idle();
+    assert.deepEqual(await download('save'), png);
+    assert.deepEqual(await download('saveMask'), maskBuffer);
+    await click('close');
+    await click('undo');
+    await canvases.last().click();
+    await click('compose');
+    await idle();
+    assert.notDeepEqual(await download('saveMask'), maskBuffer);
     await click('close');
     await page.reload();
     for (const name of ['modelA', 'modelB']) {
@@ -288,14 +341,51 @@ async function main() {
       await page.keyboard.press('ArrowRight');
       await idle();
       assert.deepEqual(await indices(), [1, 1]);
+      const dragSource = async (from, to) => {
+        const rows = page.locator('.source .row');
+        await rows.nth(from).dragTo(rows.nth(to));
+        await idle();
+      };
+      const checkOrder = async (name) => {
+        assert.equal(await columns.first().locator('.name').textContent(), name);
+        assert.ok((await page.locator('.source .name').first().textContent()).startsWith(name));
+        assert.ok((await page.locator('.pane .name').first().textContent()).startsWith(name));
+      };
+      await canvases.first().click();
+      await dragSource(1, 0);
+      await checkOrder('modelB');
       for (const name of ['two.png', 'two_1.png']) {
         await click('compose');
         await idle();
         const saved = path.join(tmp, 'combine', name);
         assert.ok((await page.locator('#savedPath').textContent()).includes(saved));
         assert.deepEqual(await fs.readFile(saved), await download('save'));
+        const mask = await fs.readFile(path.join(tmp, 'mask', name));
+        const record = await fs.readFile(path.join(tmp, 'mask', name.replace('.png', '.json')));
+        assert.deepEqual(mask, await download('saveMask'));
+        assert.deepEqual(record, await download('saveRecord'));
+        assert.equal(JSON.parse(record).sources[0].path, 'modelB/two.png');
+        assert.equal(JSON.parse(record).strokes[0].id, 1);
         await click('close');
       }
+      await click('prev');
+      await idle();
+      await checkOrder('modelA');
+      await click('next');
+      await idle();
+      await checkOrder('modelB');
+      await dragSource(0, 1);
+      await checkOrder('modelA');
+      await click('prev');
+      await idle();
+      await page.setInputFiles(
+        '#maskFiles',
+        ['two_1.png', 'two_1.json'].map((f) => path.join(tmp, 'mask', f)),
+      );
+      await idle();
+      await checkOrder('modelB');
+      assert.deepEqual(await indices(), [1, 1]);
+      assert.equal(await page.isDisabled('#undo'), false);
       await click('add');
       await idle();
       assert.equal(await canvases.count(), 3);
@@ -311,6 +401,10 @@ async function main() {
       assert.deepEqual(
         await fs.readFile(path.join(tmp, '自定义', '方案一.png')),
         await download('save'),
+      );
+      assert.deepEqual(
+        await fs.readFile(path.join(tmp, '自定义', 'mask', '方案一.json')),
+        await download('saveRecord'),
       );
       await click('close');
       await page.reload();

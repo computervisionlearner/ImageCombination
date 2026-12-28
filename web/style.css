@@ -799,3 +799,38 @@ progress {
     padding: 6px;
   }
 }
+.sortHint {
+  margin: 0 16px 5px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.source .row[draggable] {
+  cursor: grab;
+  gap: 6px;
+}
+.source .row[draggable]::before {
+  content: '⠿';
+  font-size: 16px;
+  color: var(--muted);
+}
+.source.moving {
+  opacity: 0.55;
+}
+.source.dropBefore {
+  box-shadow: 0 -3px 0 var(--accent);
+}
+.source.dropAfter {
+  box-shadow: 0 3px 0 var(--accent);
+}
+.imports {
+  justify-content: center;
+  margin-bottom: 6px;
+}
+.imports #webImport {
+  margin: 0;
+}
+#importMask,
+#saveMask,
+#saveRecord {
+  color: var(--accent);
+}

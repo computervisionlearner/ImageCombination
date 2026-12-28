@@ -34,6 +34,7 @@ type directory struct {
 	ID      string      `json:"id"`
 	Name    string      `json:"name"`
 	Output  string      `json:"output"`
+	Mask    string      `json:"mask"`
 	Files   []fileEntry `json:"files,omitempty"`
 	Skipped int         `json:"skipped,omitempty"`
 	root    string
@@ -54,6 +55,10 @@ func describeFolder(path, mode string) directory {
 		d.Output = filepath.Join(path, "combine")
 	} else if mode == "source" {
 		d.Output = filepath.Join(filepath.Dir(path), "combine")
+	}
+	d.Mask = filepath.Join(filepath.Dir(d.Output), "mask")
+	if mode == "output" {
+		d.Mask = filepath.Join(path, "mask")
 	}
 	return d
 }
@@ -76,7 +81,7 @@ func indexFolder(path, mode string) (directory, error) {
 			}
 			return err
 		}
-		if entry.IsDir() && full != path && full == d.Output {
+		if entry.IsDir() && full != path && (full == d.Output || full == d.Mask) {
 			return filepath.SkipDir
 		}
 		if !entry.Type().IsRegular() {
@@ -84,6 +89,14 @@ func indexFolder(path, mode string) (directory, error) {
 		}
 		switch strings.ToLower(filepath.Ext(entry.Name())) {
 		case ".jpg", ".jpeg", ".png", ".webp", ".bmp", ".avif":
+			// Re-importing custom output should not include its paired masks.
+			if filepath.Dir(full) == filepath.Join(path, "mask") && strings.HasSuffix(full, ".png") {
+				_, recordErr := os.Stat(strings.TrimSuffix(full, ".png") + ".json")
+				_, imageErr := os.Stat(filepath.Join(path, entry.Name()))
+				if recordErr == nil && imageErr == nil {
+					return nil
+				}
+			}
 			info, err := entry.Info()
 			if err != nil {
 				if errors.Is(err, fs.ErrPermission) || errors.Is(err, fs.ErrNotExist) {
@@ -165,6 +178,25 @@ func (l *localFiles) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if _, err := io.Copy(w, file); err != nil {
 			panic(http.ErrAbortHandler)
 		}
+	case "/local/project":
+		r.Body = http.MaxBytesReader(w, r.Body, 2<<30)
+		parts, err := r.MultipartReader()
+		if err != nil {
+			http.Error(w, "缺少合成文件", 400)
+			return
+		}
+		paths, err := saveSet(d.Output, d.Mask, q.Get("name"), func(kind string) (io.Reader, error) {
+			part, err := parts.NextPart()
+			if err != nil || part.FormName() != kind {
+				return nil, errors.New("合成文件不完整")
+			}
+			return part, nil
+		})
+		if err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
+		json.NewEncoder(w).Encode(paths)
 	case "/local/save":
 		path, err := savePNG(d.Output, q.Get("name"), http.MaxBytesReader(w, r.Body, 1<<30))
 		if err != nil {
@@ -180,46 +212,103 @@ func (l *localFiles) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // Exclusive creation keeps earlier iterations, including when two tabs save
 // simultaneously. A partial write is removed before reporting failure.
 func savePNG(dir, name string, body io.Reader) (string, error) {
-	if !filepath.IsLocal(name) || filepath.Base(name) != name || strings.ContainsAny(name, "/\\:*?\"<>|\x00\r\n") || !strings.HasSuffix(name, ".png") || len(name) <= 4 {
-		return "", errors.New("请使用有效的 PNG 文件名，不要包含路径")
-	}
-	reader := bufio.NewReader(body)
-	header, err := reader.Peek(8)
-	if err != nil || !bytes.Equal(header, []byte("\x89PNG\r\n\x1a\n")) {
-		return "", errors.New("无效的 PNG 数据")
-	}
+	paths, err := saveSet(dir, "", name, func(string) (io.Reader, error) { return body, nil })
+	return paths["image"], err
+}
+
+func ensureDir(dir string) error {
 	st, err := os.Lstat(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		if err := os.Mkdir(dir, 0755); err != nil && !errors.Is(err, fs.ErrExist) {
-			return "", err
+			return err
 		}
 		st, err = os.Lstat(dir)
 	}
 	if err != nil {
-		return "", err
+		return err
 	}
 	if !st.IsDir() {
-		return "", errors.New("输出位置必须是实际目录")
+		return errors.New("输出位置必须是实际目录")
+	}
+	return nil
+}
+
+func writePart(f *os.File, kind string, body io.Reader) error {
+	if kind == "record" {
+		data, err := io.ReadAll(io.LimitReader(body, (64<<20)+1))
+		if err != nil || len(data) > 64<<20 || !json.Valid(data) {
+			return errors.New("蒙版 JSON 无效或超过 64 MiB")
+		}
+		_, err = f.Write(data)
+		return err
+	}
+	reader := bufio.NewReader(body)
+	header, err := reader.Peek(8)
+	if err != nil || !bytes.Equal(header, []byte("\x89PNG\r\n\x1a\n")) {
+		return errors.New("无效的 PNG 数据")
+	}
+	_, err = io.Copy(f, reader)
+	return err
+}
+
+// Reserve the entire version before consuming any multipart data. Never
+// overwrite an orphaned mask even if the matching output has been moved.
+func saveSet(dir, maskDir, name string, next func(string) (io.Reader, error)) (map[string]string, error) {
+	if !filepath.IsLocal(name) || filepath.Base(name) != name || strings.ContainsAny(name, "/\\:*?\"<>|\x00\r\n") || !strings.HasSuffix(name, ".png") || len(name) <= 4 {
+		return nil, errors.New("请使用有效的 PNG 文件名，不要包含路径")
+	}
+	if err := ensureDir(dir); err != nil {
+		return nil, err
+	}
+	kinds := []string{"image"}
+	if maskDir != "" {
+		if err := ensureDir(maskDir); err != nil {
+			return nil, err
+		}
+		kinds = append(kinds, "mask", "record")
 	}
 	for i := 0; i < 10000; i++ {
-		candidate := name
+		stem := strings.TrimSuffix(name, ".png")
 		if i > 0 {
-			candidate = fmt.Sprintf("%s_%d.png", strings.TrimSuffix(name, ".png"), i)
+			stem += fmt.Sprintf("_%d", i)
 		}
-		path := filepath.Join(dir, candidate)
-		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
-		if errors.Is(err, fs.ErrExist) {
-			continue
+		paths := map[string]string{
+			"image":  filepath.Join(dir, stem+".png"),
+			"mask":   filepath.Join(maskDir, stem+".png"),
+			"record": filepath.Join(maskDir, stem+".json"),
 		}
-		if err != nil {
-			return "", err
+		files := make([]*os.File, 0, len(kinds))
+		var err error
+		for _, kind := range kinds {
+			var f *os.File
+			f, err = os.OpenFile(paths[kind], os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
+			if err != nil {
+				break
+			}
+			files = append(files, f)
 		}
-		_, writeErr := io.Copy(f, reader)
-		if err := errors.Join(writeErr, f.Close()); err != nil {
-			os.Remove(path)
-			return "", err
+		collision := errors.Is(err, fs.ErrExist)
+		for j, f := range files {
+			if err == nil {
+				var body io.Reader
+				body, err = next(kinds[j])
+				if err == nil {
+					err = writePart(f, kinds[j], body)
+				}
+			}
+			err = errors.Join(err, f.Close())
 		}
-		return path, nil
+		if err == nil {
+			return paths, nil
+		}
+		for _, f := range files {
+			if cleanup := os.Remove(f.Name()); cleanup != nil {
+				return nil, errors.Join(err, cleanup)
+			}
+		}
+		if !collision {
+			return nil, err
+		}
 	}
-	return "", errors.New("同名文件过多，请另选文件名")
+	return nil, errors.New("同名文件过多，请另选文件名")
 }

@@ -45,23 +45,36 @@ async function chooseDestination(parent) {
   return { handle, parent, output: handle.name + (parent ? '/combine' : '') };
 }
 
-async function browserSave(dest, name, blob) {
+async function browserSave(dest, name, parts) {
   const dir = dest.parent
     ? await dest.handle.getDirectoryHandle('combine', { create: true })
     : dest.handle;
-  for (let i = 0; i < 10000; i++) {
-    const candidate = i ? name.slice(0, -4) + '_' + i + '.png' : name;
-    try {
-      await dir.getFileHandle(candidate);
-      continue;
-    } catch (e) {
-      if (e.name !== 'NotFoundError') throw e;
+  const masks = await dest.handle.getDirectoryHandle('mask', { create: true });
+  versions: for (let i = 0; i < 10000; i++) {
+    const stem = name.slice(0, -4) + (i ? '_' + i : '');
+    const targets = [
+      [dir, stem + '.png', parts.image],
+      [masks, stem + '.png', parts.mask],
+      [masks, stem + '.json', parts.record],
+    ];
+    for (const [folder, file] of targets) {
+      try {
+        await folder.getFileHandle(file);
+        continue versions;
+      } catch (e) {
+        if (e.name !== 'NotFoundError') throw e;
+      }
     }
-    const file = await dir.getFileHandle(candidate, { create: true });
-    const stream = await file.createWritable();
-    await stream.write(blob);
-    await stream.close();
-    return dest.output + '/' + candidate;
+    for (const [folder, file, blob] of targets) {
+      const handle = await folder.getFileHandle(file, { create: true });
+      const stream = await handle.createWritable();
+      await stream.write(blob);
+      await stream.close();
+    }
+    return {
+      image: dest.output + '/' + stem + '.png',
+      mask: dest.handle.name + '/mask/' + stem + '.png',
+    };
   }
   throw new Error('同名文件过多，请另选文件名');
 }
@@ -114,15 +127,19 @@ export function setupOutput(sources) {
     $('options').close();
   };
 
-  return async function save(blob) {
+  return async function save(parts) {
     const a = sources[0],
       name = filename || defaultName();
     $('save').download = name;
+    $('saveMask').download = name.slice(0, -4) + '.mask.png';
+    $('saveRecord').download = name.slice(0, -4) + '.mask.json';
     if (!custom && !a.destination) {
       if (a.demo) return '示例图组 · 可下载 PNG 或先设置保存目录';
       if (!desktop && !window.showDirectoryPicker) return '当前浏览器不支持自动写入，请下载 PNG';
       $('parentHint').textContent =
-        '请选择「' + a.name + '」所在的上一级目录。将在其中创建 combine，并用于本组后续合成。';
+        '请选择「' +
+        a.name +
+        '」所在的上一级目录。将在其中创建 combine 和 mask，并用于本组后续合成。';
       $('parentDialog').showModal();
       const dest = await new Promise((resolve) => {
         $('parentDialog').onclose = () => resolve(null);
@@ -141,9 +158,12 @@ export function setupOutput(sources) {
       a.destination = dest;
     }
     const dest = custom || a.destination;
-    const path = desktop
-      ? (await (await local('save', { id: dest.id, name }, blob)).json()).path
-      : await browserSave(dest, name, blob);
-    return '已保存到 ' + path;
+    let paths;
+    if (desktop) {
+      const form = new FormData();
+      for (const [key, blob] of Object.entries(parts)) form.append(key, blob);
+      paths = await (await local('project', { id: dest.id, name }, form)).json();
+    } else paths = await browserSave(dest, name, parts);
+    return '已保存到 ' + paths.image + '　蒙版 ' + paths.mask + ' 和同名 JSON';
   };
 }
