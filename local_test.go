@@ -97,3 +97,14 @@ func TestBrowserLauncher(t *testing.T) {
 	fmt.Printf("http://%s/?desktop=1\n", host)
 	t.Fatal(http.Serve(listener, mux))
 }
+
+func TestCombineCanBeReimported(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "combine")
+	if _, err := savePNG(dir, "导出.png", bytes.NewReader([]byte("\x89PNG\r\n\x1a\n"))); err != nil {
+		t.Fatal(err)
+	}
+	d, err := indexFolder(dir, "source")
+	if err != nil || len(d.Files) != 1 || d.Files[0].Path != "导出.png" {
+		t.Fatal(d, err)
+	}
+}

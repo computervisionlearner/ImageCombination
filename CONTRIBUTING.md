@@ -9,3 +9,7 @@
 - 运行 `gofmt -w *.go`、`go test ./...` 和 `npm test`。前端格式采用 Prettier 3。
 - 改动画布、Worker 或下载流程后运行浏览器测试。界面改动附上截图，说明测试时的屏幕尺寸和浏览器。
 - 发布前在实际 Windows x64 设备上双击 EXE，检查浏览器启动、中文路径导入、PNG 与 JSON 下载、关闭控制台后服务退出。
+
+## Windows 网络目录测试
+
+在 Windows 运行 `go test ./...` 会检查 UNC 共享及盘符的路径处理。若要实际验证网络读写，可在 PowerShell 中将 `$env:IC_TEST_SHARE` 指向已获授权的可写测试共享或映射目录，再运行 `go test -run TestWindowsShare -count=1 -v`。该用例在目标中创建专用临时子目录，测试索引、读取和默认路径写入，并清理本次临时文件。另需在 EXE 中手动检查目录选择、中文路径与网络中断时的保存提示。

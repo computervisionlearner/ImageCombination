@@ -21,6 +21,7 @@ export async function chooseSource() {
   if (!dir) return null;
   return {
     name: dir.name,
+    skipped: dir.skipped,
     destination: { id: dir.id, output: dir.output },
     files: (dir.files || []).map(({ path, size }, index) => ({
       path: dir.name + '/' + path,

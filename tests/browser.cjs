@@ -45,7 +45,41 @@ async function main() {
       'Registration:',
       await page.locator('.meta').evaluateAll((els) => els.map((e) => e.title)),
     );
+    const columns = page.locator('.photoColumn');
+    assert.equal(await columns.count(), 4);
+    await page.waitForFunction(() =>
+      Array.from(document.querySelectorAll('#photos img')).every((im) => im.naturalWidth > 0),
+    );
     if (process.env.PREVIEW) await page.screenshot({ path: process.env.PREVIEW });
+    const resize = async (panel, grip, toggle, delta) => {
+      const width = () => page.locator('#' + panel).evaluate((el) => el.offsetWidth);
+      const original = await width();
+      const { x, y, height } = await page.locator('#' + grip).boundingBox();
+      await page.mouse.move(x + 4, y + height / 2);
+      await page.mouse.down();
+      await page.mouse.move(x + 4 + delta, y + height / 2, { steps: 5 });
+      await page.mouse.up();
+      assert.ok(Math.abs((await width()) - (original + delta)) < 2);
+      await click(toggle);
+      assert.equal(await width(), 0);
+      await click(toggle);
+      assert.ok(Math.abs((await width()) - (original + delta)) < 2);
+      await page.locator('#' + grip).dblclick();
+      assert.equal(await width(), original);
+    };
+    await resize('sidebar', 'sidebarGrip', 'sidebarToggle', 55);
+    await resize('library', 'libraryGrip', 'libraryToggle', 75);
+    await click('sidebarToggle');
+    await click('libraryToggle');
+    assert.equal(await page.locator('#grid').evaluate((e) => e.clientWidth), 1440);
+    await click('sidebarToggle');
+    await click('libraryToggle');
+    await page.setViewportSize({ width: 960, height: 740 });
+    assert.ok(await page.locator('#photos').evaluate((el) => el.scrollWidth > el.clientWidth));
+    await page.locator('.source .row').last().click();
+    assert.ok(await page.locator('#photos').evaluate((el) => el.scrollLeft > 0));
+    await page.setViewportSize({ width: 1440, height: 930 });
+    await page.waitForTimeout(100);
     const pixels = () =>
       page.locator('#save').evaluate(async (a) => {
         const image = new Image();
@@ -207,7 +241,7 @@ async function main() {
     }
     const indices = () => page.locator('select').evaluateAll((s) => s.map((e) => e.selectedIndex));
     await page.locator('.source .row').nth(1).click();
-    await page.locator('#photos button').nth(1).click();
+    await columns.nth(1).locator('button').nth(1).click();
     await idle();
     assert.deepEqual(await indices(), [0, 1]);
     await page.keyboard.press('ArrowRight');
@@ -237,6 +271,8 @@ async function main() {
     await page.locator('.source button').first().click();
     await idle();
     assert.equal(await canvases.count(), 1);
+    assert.equal(await columns.count(), 1);
+    assert.equal(await columns.first().locator('.tag').textContent(), 'A');
     if (process.env.IC_TEST_BINARY) {
       native = spawn(process.env.IC_TEST_BINARY, ['-test.run=^TestBrowserLauncher$'], {
         env: { ...process.env, IC_TEST_DIR: tmp },

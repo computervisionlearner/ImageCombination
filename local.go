@@ -12,9 +12,7 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -33,60 +31,53 @@ type fileEntry struct {
 	Size int64  `json:"size"`
 }
 type directory struct {
-	ID     string      `json:"id"`
-	Name   string      `json:"name"`
-	Output string      `json:"output"`
-	Files  []fileEntry `json:"files,omitempty"`
-	root   string
+	ID      string      `json:"id"`
+	Name    string      `json:"name"`
+	Output  string      `json:"output"`
+	Files   []fileEntry `json:"files,omitempty"`
+	Skipped int         `json:"skipped,omitempty"`
+	root    string
 }
 
-func pickDirectory(ctx context.Context, mode string) (string, error) {
-	titles := map[string]string{"source": "Select model image folder", "output": "Select PNG output folder", "parent": "Select the parent folder of A (combine will be created here)"}
-	title := titles[mode]
-	var cmd *exec.Cmd
-	switch runtime.GOOS {
-	case "darwin":
-		cmd = exec.CommandContext(ctx, "/usr/bin/osascript", "-e", `try
-tell current application to activate
-return POSIX path of (choose folder with prompt "`+title+`")
-on error number -128
-return ""
-end try`)
-	case "windows":
-		cmd = exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-STA", "-NonInteractive", "-Command", `
-$ErrorActionPreference='Stop'
-[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
-Add-Type -AssemblyName System.Windows.Forms
-[System.Windows.Forms.Application]::EnableVisualStyles()
-$dialog = New-Object System.Windows.Forms.FolderBrowserDialog
-$dialog.Description = '`+title+`'
-$owner = New-Object System.Windows.Forms.Form
-$owner.TopMost = $true
-try {
-  if ($dialog.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) {
-    [Console]::Write($dialog.SelectedPath)
-  }
-} finally { $dialog.Dispose(); $owner.Dispose() }`)
-	default:
-		return "", errors.New("unsupported platform")
+// Preserve the volume component for both drive roots and UNC share roots.
+// At a volume root the nearest writable combine location is inside the root.
+func describeFolder(path, mode string) directory {
+	path = filepath.Clean(path)
+	vol := filepath.VolumeName(path)
+	name := filepath.Base(path)
+	root := vol != "" && strings.TrimRight(path[len(vol):], string(filepath.Separator)) == ""
+	if root {
+		name = vol[strings.LastIndex(vol, string(filepath.Separator))+1:]
 	}
-	raw, err := cmd.Output()
-	return strings.TrimRight(string(raw), "\r\n"), err
+	d := directory{ID: rand.Text(), Name: name, root: path, Output: path}
+	if mode == "parent" || (mode == "source" && root) {
+		d.Output = filepath.Join(path, "combine")
+	} else if mode == "source" {
+		d.Output = filepath.Join(filepath.Dir(path), "combine")
+	}
+	return d
 }
 
 func indexFolder(path, mode string) (directory, error) {
-	path = filepath.Clean(path)
-	d := directory{ID: rand.Text(), Name: filepath.Base(path), root: path, Output: path}
-	if mode == "parent" {
-		d.Output = filepath.Join(path, "combine")
-	}
+	d := describeFolder(path, mode)
+	path = d.root
 	if mode != "source" {
 		return d, nil
 	}
-	d.Output = filepath.Join(filepath.Dir(path), "combine")
 	err := filepath.WalkDir(path, func(full string, entry fs.DirEntry, err error) error {
 		if err != nil {
+			// Shares may contain subfolders with separate access controls.
+			if full != path && (errors.Is(err, fs.ErrPermission) || errors.Is(err, fs.ErrNotExist)) {
+				d.Skipped++
+				if entry != nil && entry.IsDir() {
+					return filepath.SkipDir
+				}
+				return nil
+			}
 			return err
+		}
+		if entry.IsDir() && full != path && full == d.Output {
+			return filepath.SkipDir
 		}
 		if !entry.Type().IsRegular() {
 			return nil
@@ -95,6 +86,10 @@ func indexFolder(path, mode string) (directory, error) {
 		case ".jpg", ".jpeg", ".png", ".webp", ".bmp", ".avif":
 			info, err := entry.Info()
 			if err != nil {
+				if errors.Is(err, fs.ErrPermission) || errors.Is(err, fs.ErrNotExist) {
+					d.Skipped++
+					return nil
+				}
 				return err
 			}
 			rel, err := filepath.Rel(path, full)
@@ -134,7 +129,7 @@ func (l *localFiles) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		d, err := indexFolder(path, mode)
 		if err != nil {
-			http.Error(w, "无法读取目录，请检查访问权限", 400)
+			http.Error(w, "无法读取目录，请在资源管理器中检查共享连接和访问权限", 400)
 			return
 		}
 		l.dirs.Store(d.ID, d)
@@ -156,12 +151,20 @@ func (l *localFiles) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		file, err := os.OpenInRoot(d.root, filepath.FromSlash(d.Files[i].Path))
 		if err != nil {
-			http.Error(w, "无法读取图片", 404)
+			http.Error(w, "无法读取图片，请检查路径、网络连接和权限", 404)
 			return
 		}
 		defer file.Close()
+		info, err := file.Stat()
+		if err != nil || !info.Mode().IsRegular() {
+			http.Error(w, "图片不可用", 400)
+			return
+		}
 		w.Header().Set("Content-Type", "application/octet-stream")
-		io.Copy(w, file)
+		w.Header().Set("Content-Length", strconv.FormatInt(info.Size(), 10))
+		if _, err := io.Copy(w, file); err != nil {
+			panic(http.ErrAbortHandler)
+		}
 	case "/local/save":
 		path, err := savePNG(d.Output, q.Get("name"), http.MaxBytesReader(w, r.Body, 1<<30))
 		if err != nil {
@@ -185,11 +188,17 @@ func savePNG(dir, name string, body io.Reader) (string, error) {
 	if err != nil || !bytes.Equal(header, []byte("\x89PNG\r\n\x1a\n")) {
 		return "", errors.New("无效的 PNG 数据")
 	}
-	if err := os.Mkdir(dir, 0755); err != nil && !errors.Is(err, fs.ErrExist) {
+	st, err := os.Lstat(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		if err := os.Mkdir(dir, 0755); err != nil && !errors.Is(err, fs.ErrExist) {
+			return "", err
+		}
+		st, err = os.Lstat(dir)
+	}
+	if err != nil {
 		return "", err
 	}
-	st, err := os.Lstat(dir)
-	if err != nil || !st.IsDir() {
+	if !st.IsDir() {
 		return "", errors.New("输出位置必须是实际目录")
 	}
 	for i := 0; i < 10000; i++ {

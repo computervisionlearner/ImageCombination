@@ -18,7 +18,22 @@
       </div>
       <span class="subtitle">超分融合工作台</span>
       <div class="spacer"></div>
-      <button id="libraryToggle" title="显示或收起图片列表" data-icon="folder">图片列表</button>
+      <button
+        id="sidebarToggle"
+        title="显示或收起图像来源与设置"
+        aria-controls="sidebar"
+        data-icon="layers"
+      >
+        来源设置
+      </button>
+      <button
+        id="libraryToggle"
+        aria-controls="library"
+        title="显示或收起图片列表"
+        data-icon="folder"
+      >
+        图片列表
+      </button>
       <button id="prev" title="全部上一张 (←)">←</button>
       <button id="next" title="全部下一张 (→)">→</button>
       <i></i>
@@ -29,10 +44,17 @@
       <button id="compose" class="primary" data-icon="layers">一键合成</button>
     </header>
     <main>
-      <aside>
+      <aside id="sidebar">
         <div class="sectionHead">
           <b>图像来源 <small id="count">0</small></b
-          ><button class="link" id="add" data-icon="plus">添加文件夹</button>
+          ><button
+            class="link"
+            id="add"
+            title="选择本地或网络目录，Windows 支持 UNC 路径和映射盘"
+            data-icon="plus"
+          >
+            添加文件夹
+          </button>
         </div>
         <input type="file" webkitdirectory multiple id="folder" hidden />
         <div id="sources"></div>
@@ -58,13 +80,28 @@
           <button id="vote" class="outline" data-icon="save">导出优胜 JSON</button>
         </section>
       </aside>
-      <div id="library" hidden>
-        <div class="row">
-          <span class="tag" id="folderTag"></span><b id="folderName" class="name"></b
-          ><small id="position"></small>
-        </div>
-        <div id="photos"></div>
-      </div>
+      <div
+        id="sidebarGrip"
+        class="grip"
+        role="separator"
+        aria-label="调整来源栏宽度"
+        aria-orientation="vertical"
+        aria-controls="sidebar"
+        tabindex="0"
+        title="拖动调整来源栏宽度，双击恢复默认"
+      ></div>
+      <div id="library" hidden><div id="photos"></div></div>
+      <div
+        id="libraryGrip"
+        class="grip"
+        role="separator"
+        aria-label="调整图片列表宽度"
+        aria-orientation="vertical"
+        aria-controls="library"
+        tabindex="0"
+        title="拖动调整图片列表宽度，双击恢复默认"
+        hidden
+      ></div>
       <article>
         <nav>
           <button id="brush" data-icon="brush" title="画笔 (B)"></button>
@@ -165,7 +202,8 @@
       <b>保存设置</b>
       <p>保存目录</p>
       <div class="row">
-        <span id="outputPath"></span><button class="link" id="browse">选择目录</button>
+        <span id="outputPath"></span
+        ><button class="link" id="browse" title="选择可写的本地目录或网络目录">选择目录</button>
       </div>
       <p>文件名</p>
       <input type="text" id="filename" aria-label="输出文件名" />

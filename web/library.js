@@ -1,4 +1,5 @@
 import { $, tag, color } from './editor.js';
+import { setupPanels } from './panels.js';
 import { readBlob } from './storage.js';
 
 // Decode just the visible thumbnails, two at a time. A full-resolution canvas
@@ -9,8 +10,10 @@ function pump() {
   while (loading < 2 && pending.size) {
     const row = pending.values().next().value;
     pending.delete(row);
+    row.loading = true;
     loading++;
     thumbnail(row).finally(() => {
+      row.loading = false;
       loading--;
       pump();
     });
@@ -19,7 +22,9 @@ function pump() {
 async function thumbnail(row) {
   let bitmap;
   try {
-    const blob = await readBlob(row.entry);
+    // Avoid fetching an already decoded full-size image from a share twice.
+    const selected = row.source.files[row.source.index] === row.entry;
+    const blob = selected ? row.source.image : await readBlob(row.entry);
     if (!row.isConnected) return;
     bitmap = await createImageBitmap(blob, { resizeWidth: 128, resizeQuality: 'medium' });
     const c = document.createElement('canvas');
@@ -37,7 +42,8 @@ const observer = new IntersectionObserver(
   (entries) => {
     for (const { target, isIntersecting } of entries) {
       if (!target.isConnected) continue;
-      if (isIntersecting && !target.querySelector('img').hasAttribute('src')) pending.add(target);
+      if (isIntersecting && !target.loading && !target.querySelector('img').hasAttribute('src'))
+        pending.add(target);
       else pending.delete(target);
     }
     pump();
@@ -46,61 +52,84 @@ const observer = new IntersectionObserver(
 );
 
 export function setupLibrary(sources, change, editor) {
-  let active,
-    collapsed = false;
   const photos = $('photos');
-  $('libraryToggle').onclick = () => {
-    collapsed = !collapsed;
-    update(active);
-  };
-  function update(source) {
-    if (!sources.includes(source)) source = sources[0];
-    const open = !!source && !collapsed;
-    $('library').hidden = !open;
-    $('libraryToggle').classList.toggle('active', open);
-    $('libraryToggle').disabled = !source;
-    document.querySelector('main').classList.toggle('libraryOpen', open);
-    document.querySelectorAll('.source').forEach((card, i) => {
-      card.classList.toggle('current', sources[i] === source);
-      card.querySelector('.row').onclick = (e) => {
-        if (e.target.closest('button')) return;
-        collapsed = false;
-        update(sources[i]);
-      };
+  const panels = setupPanels();
+  function showSelection(list, row) {
+    if (row.offsetTop < list.scrollTop) list.scrollTop = row.offsetTop;
+    else if (row.offsetTop + row.offsetHeight > list.scrollTop + list.clientHeight)
+      list.scrollTop = row.offsetTop + row.offsetHeight - list.clientHeight;
+  }
+  const resize = new ResizeObserver((entries) => {
+    for (const { target } of entries) {
+      const selected = target.querySelector('.active');
+      if (selected && target.clientHeight) showSelection(target, selected);
+    }
+  });
+  const columns = new Map();
+  let active;
+
+  function createColumn(source) {
+    const column = document.createElement('div');
+    column.className = 'photoColumn';
+    column.innerHTML =
+      '<div class="columnTitle"><div class="row"><span class="tag"></span><b class="name"></b></div><span class="position"></span></div><div class="photoList"></div>';
+    const name = column.querySelector('.name');
+    name.textContent = name.title = source.name;
+    const list = column.querySelector('.photoList');
+    const rows = document.createDocumentFragment();
+    source.files.forEach((entry, j) => {
+      const row = document.createElement('button');
+      row.source = source;
+      row.entry = entry;
+      row.innerHTML = '<img alt=""><span></span>';
+      row.title = entry.path;
+      row.querySelector('span').textContent = entry.path.slice(entry.path.indexOf('/') + 1);
+      row.onclick = () => change([[source, j]]);
+      rows.append(row);
+      observer.observe(row);
     });
-    const canStep = sources.some((s) => s.files.length > 1);
-    $('prev').disabled = $('next').disabled = !canStep;
-    if (active !== source) {
-      pending.clear();
-      observer.disconnect();
-      photos.replaceChildren();
-      active = source;
-      if (!source) return;
-      const rows = document.createDocumentFragment();
-      active.files.forEach((entry, j) => {
-        const row = document.createElement('button');
-        row.entry = entry;
-        row.innerHTML = '<img alt=""><span></span>';
-        row.title = entry.path;
-        row.querySelector('span').textContent = entry.path.slice(entry.path.indexOf('/') + 1);
-        row.onclick = () => change([[active, j]]);
-        rows.append(row);
-        observer.observe(row);
-      });
-      photos.append(rows);
+    list.append(rows);
+    photos.append(column);
+    resize.observe(list);
+    return column;
+  }
+
+  function update(source = active, reveal = false) {
+    active = sources.includes(source) ? source : sources[0];
+    panels(sources.length, reveal);
+    for (const [s, column] of columns) {
+      if (sources.includes(s)) continue;
+      for (const row of column.querySelectorAll('button')) {
+        pending.delete(row);
+        observer.unobserve(row);
+      }
+      resize.unobserve(column.querySelector('.photoList'));
+      columns.delete(s);
+      column.remove();
     }
-    if (!active) return;
-    const id = sources.indexOf(active);
-    $('folderTag').textContent = tag(id);
-    $('folderTag').style.setProperty('--color', color(id));
-    $('folderName').textContent = active.name;
-    $('position').textContent = active.index + 1 + ' / ' + active.files.length;
-    const current = photos.children[active.index];
-    if (!current.classList.contains('active')) {
-      photos.querySelector('.active')?.classList.remove('active');
-      current.classList.add('active');
-    }
-    if (open) current.scrollIntoView({ block: 'nearest' });
+    const cards = document.querySelectorAll('.source');
+    sources.forEach((s, i) => {
+      cards[i].classList.toggle('current', s === active);
+      cards[i].querySelector('.row').onclick = (e) => {
+        if (!e.target.closest('button')) update(s, true);
+      };
+      if (!columns.has(s)) columns.set(s, createColumn(s));
+      const column = columns.get(s);
+      column.style.setProperty('--color', color(i));
+      column.querySelector('.tag').textContent = tag(i);
+      column.querySelector('.position').textContent = s.index + 1 + ' / ' + s.files.length;
+      const list = column.querySelector('.photoList');
+      const row = list.children[s.index];
+      if (!row.classList.contains('active') || (s === active && reveal)) {
+        list.querySelector('.active')?.classList.remove('active');
+        row.classList.add('active');
+        // Move only this vertical list. scrollIntoView on all selected rows
+        // would also force the horizontal viewport to the final column.
+        showSelection(list, row);
+      }
+      if (s === active && reveal) column.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+    });
+    $('prev').disabled = $('next').disabled = !sources.some((s) => s.files.length > 1);
   }
 
   function step(by) {
@@ -123,5 +152,5 @@ export function setupLibrary(sources, change, editor) {
       step(e.key === 'ArrowLeft' ? -1 : 1);
     }
   });
-  return (source) => update(source || active);
+  return (source) => update(source, !!source && !$('library').hidden);
 }

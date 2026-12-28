@@ -177,7 +177,10 @@ $('start').onclick = $('add').onclick = () => {
   if (!desktop) return $('folder').click();
   run('请选择模型图像文件夹…', async () => {
     const group = await chooseSource();
-    if (group) await add([group]);
+    if (group) {
+      await add([group]);
+      if (group.skipped) notify('已跳过 ' + group.skipped + ' 个不可访问的文件或子目录');
+    }
   });
 };
 $('webImport').onclick = () => $('folder').click();
