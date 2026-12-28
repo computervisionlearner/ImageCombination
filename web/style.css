@@ -655,3 +655,54 @@ main.libraryOpen {
     white-space: nowrap;
   }
 }
+.compare button,
+#previewSources button {
+  touch-action: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.previewBar {
+  margin: 10px 0;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+#viewing {
+  color: var(--accent);
+  min-width: 60px;
+  font-weight: 600;
+}
+#previewSources {
+  display: flex;
+  gap: 7px;
+  overflow-x: auto;
+  padding: 3px;
+  scrollbar-width: thin;
+}
+#previewSources button {
+  display: block;
+  background: #121619;
+  border: 1px solid #3b434e;
+  color: var(--color);
+  max-width: 200px;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  flex: none;
+  padding: 5px 10px;
+}
+#previewSources button:hover {
+  border-color: var(--color);
+}
+#previewSources button[aria-pressed='true'] {
+  background: var(--color);
+  color: #101215;
+}
+.previewBox {
+  position: relative;
+}
+#reference {
+  left: 0;
+  top: 0;
+  background: #0e1012;
+  pointer-events: none;
+}

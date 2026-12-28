@@ -122,52 +122,6 @@ export function setupLibrary(sources, change, editor) {
       e.preventDefault();
       step(e.key === 'ArrowLeft' ? -1 : 1);
     }
-    if (e.key === 'Escape')
-      document.querySelectorAll('.compare [aria-pressed="true"]').forEach((b) => b.click());
   });
   return (source) => update(source || active);
-}
-
-// A comparison changes only the source rendered into this viewport.
-export function addComparison(pane, index, sources, editor) {
-  if (sources.length < 2) return;
-  const head = pane.querySelector('.paneHead'),
-    star = head.querySelector('button');
-  const title = head.querySelector('.name'),
-    meta = head.querySelector('.meta');
-  const original = title.textContent,
-    info = meta.textContent,
-    tip = meta.title;
-  const group = document.createElement('div');
-  group.className = 'compare';
-  group.append('VS');
-  sources.forEach((candidate, id) => {
-    if (index === id) return;
-    const b = document.createElement('button');
-    b.textContent = tag(id);
-    b.style.setProperty('--color', color(id));
-    b.title = '对比 ' + tag(index) + ' 与 ' + tag(id) + ' · ' + candidate.name + '，再次点击返回';
-    b.setAttribute('aria-pressed', 'false');
-    b.onclick = () => {
-      const enabled = b.getAttribute('aria-pressed') !== 'true';
-      group
-        .querySelectorAll('button')
-        .forEach((btn) => btn.setAttribute('aria-pressed', String(enabled && btn === b)));
-      pane.classList.toggle('comparing', enabled);
-      star.disabled = enabled;
-      title.title = title.textContent = enabled
-        ? '查看 ' +
-          tag(id) +
-          ' · ' +
-          candidate.name +
-          ' / ' +
-          candidate.files[candidate.index].file.name
-        : original;
-      meta.textContent = enabled ? 'Esc 返回' : info;
-      meta.title = enabled ? '只读对比，可缩放和平移' : tip;
-      editor.compare(index, enabled ? id : index);
-    };
-    group.append(b);
-  });
-  head.insertBefore(group, star);
 }

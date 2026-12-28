@@ -2,12 +2,14 @@ import { Editor, $, color, tag } from './editor.js';
 import { decorate, foldersFromDrop, samples } from './ui.js';
 
 import { desktop, chooseSource, setupOutput, readBlob } from './storage.js';
-import { setupLibrary, addComparison } from './library.js';
+import { setupLibrary } from './library.js';
+import { addComparison, setupPreview, releaseComparison } from './comparison.js';
 
 decorate();
 const editor = new Editor();
 const sources = [];
 const saveOutput = setupOutput(sources);
+const preview = setupPreview(sources);
 const library = setupLibrary(sources, changeImages, editor);
 let winner = null,
   overlap = false,
@@ -196,6 +198,7 @@ window.ondrop = (e) => {
 };
 
 function render() {
+  releaseComparison();
   const grid = $('grid'),
     list = $('sources'),
     n = sources.length;
@@ -370,12 +373,14 @@ $('compose').onclick = async () => {
   $('save').href = $('image').src = URL.createObjectURL(blob);
   $('image').classList.remove('full');
   $('actual').textContent = '查看原图';
+  preview();
   $('result').showModal();
 };
 $('actual').onclick = () =>
   ($('actual').textContent = $('image').classList.toggle('full') ? '适应窗口' : '查看原图');
 $('close').onclick = () => $('result').close();
 $('result').onclose = () => {
+  releaseComparison();
   URL.revokeObjectURL($('image').src);
   $('image').removeAttribute('src');
 };

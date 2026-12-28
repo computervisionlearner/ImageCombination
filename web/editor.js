@@ -104,7 +104,7 @@ export class Editor {
     this.overlap = overlap;
     this.drag = this.cursor = null;
     this.observer.disconnect();
-    const views = [...document.querySelectorAll('canvas')];
+    const views = [...document.querySelectorAll('#grid canvas')];
     if (views.length) this.observer.observe(views[0]);
     views.forEach((canvas, id) => {
       canvas.onwheel = (e) => {
@@ -179,7 +179,7 @@ export class Editor {
     $('redo').disabled = !this.future.length;
     for (const t of ['brush', 'eraser', 'move', 'show'])
       $(t).classList.toggle('active', t === 'show' ? this.show : t === this.tool);
-    const canvas = document.querySelector('canvas');
+    const canvas = document.querySelector('#grid canvas');
     if (!canvas) {
       this.cache = null;
       $('zoom').textContent = '100%';
@@ -251,7 +251,7 @@ export class Editor {
       });
       ctx.putImageData(rgba, 0, 0);
     }
-    document.querySelectorAll('canvas').forEach((canvas, i) => {
+    document.querySelectorAll('#grid canvas').forEach((canvas, i) => {
       const { image, offset } = this.sources[this.display[i]];
       const pan = this.display[i] !== i || this.space || this.tool === 'move' || this.drag?.pan;
       canvas.style.cursor = pan ? 'grab' : 'crosshair';

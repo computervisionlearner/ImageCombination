@@ -199,11 +199,46 @@ export function halo(feather) {
   return 2 * Math.max(9, feather);
 }
 
+// Chamfer distance to unpainted pixels, capped at the outer feather radius.
+// Measure the union, so seams between two painted sources keep their blend.
+function insideDistance(layers, weights, w, h, radius) {
+  const d = new Float32Array(w * h);
+  layers.forEach((layer, id) => {
+    if (!weights[id]) return;
+    for (let i = 0; i < d.length; i++) if (layer[i]) d[i] = radius;
+  });
+  if (!d.includes(0)) return d;
+  // Scan first from top left, then from bottom right.
+  for (const step of [1, -1]) {
+    let p = step === 1 ? 0 : d.length - 1;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++, p += step) {
+        if (!d[p]) continue;
+        const above = p - step * w;
+        if (x) d[p] = Math.min(d[p], 1 + d[p - step]);
+        if (y) {
+          d[p] = Math.min(d[p], 1 + d[above]);
+          if (x) d[p] = Math.min(d[p], Math.SQRT2 + d[above - step]);
+          if (x + 1 < w) d[p] = Math.min(d[p], Math.SQRT2 + d[above + step]);
+        }
+      }
+    }
+  }
+  return d;
+}
+function fade(distance, radius) {
+  if (distance >= radius) return 1;
+  const t = distance / radius;
+  return t * t * (3 - 2 * t);
+}
+
 // Only transfer luminance residuals. Neutral clipping preserves A's chroma.
 export function fuse(base, read, layers, weights, w, h, feather) {
   const alphas = normalize(layers, weights),
     ref = luminance(base);
   const delta = new Float32Array(w * h);
+  const inside = feather ? insideDistance(layers, weights, w, h, feather) : null;
+  const fineRadius = Math.ceil(feather / 3);
   for (let id = 1; id < layers.length; id++) {
     if (!layers[id].includes(1)) continue;
     const src = read(id),
@@ -227,10 +262,17 @@ export function fuse(base, read, layers, weights, w, h, feather) {
         low[i] = far[i] ? (valid[i] * low[i]) / far[i] : 0;
       }
     }
-    const fineMask = blur(alphas[id], w, h, Math.ceil(feather / 3));
+    const fineMask = blur(alphas[id], w, h, fineRadius);
     const midMask = blur(alphas[id], w, h, feather);
-    for (let i = 0; i < diff.length; i++)
-      delta[i] += (diff[i] - mid[i]) * fineMask[i] + (mid[i] - low[i]) * midMask[i];
+    for (let i = 0; i < diff.length; i++) {
+      if (inside && !inside[i]) continue;
+      const fine = (diff[i] - mid[i]) * fineMask[i];
+      const medium = (mid[i] - low[i]) * midMask[i];
+      delta[i] +=
+        inside && inside[i] < feather
+          ? fine * fade(inside[i], fineRadius) + medium * fade(inside[i], feather)
+          : fine + medium;
+    }
   }
   for (let i = 0, p = 0; i < delta.length; i++, p += 4) {
     const d = Math.max(

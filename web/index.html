@@ -145,7 +145,14 @@
         <button id="actual">查看原图</button
         ><button id="close" data-icon="close" title="关闭"></button>
       </div>
-      <div class="preview"><img alt="合成结果" id="image" /></div>
+      <div class="row previewBar">
+        <span id="viewing">融合结果</span>
+        <span>按住对比</span>
+        <div id="previewSources"></div>
+      </div>
+      <div class="previewBox">
+        <div class="preview"><img alt="合成结果" id="image" /></div>
+      </div>
       <div class="row">
         <span id="savedPath"></span>
         <a id="save" class="primary" download data-icon="save">下载 PNG</a>

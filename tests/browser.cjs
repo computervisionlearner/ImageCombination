@@ -30,7 +30,7 @@ async function main() {
     const idle = () => page.locator('#busy').waitFor({ state: 'hidden' });
     await click('demo');
     await idle();
-    const canvases = page.locator('canvas');
+    const canvases = page.locator('#grid canvas');
     assert.equal(await canvases.count(), 4);
     console.log(
       'Registration:',
@@ -68,15 +68,16 @@ async function main() {
         const [a, b] = document.querySelectorAll('canvas');
         return a.toDataURL() === b.toDataURL();
       });
-    await swap.click();
+    await swap.hover();
+    await page.mouse.down();
     await page.waitForFunction(() => {
       const [a, b] = document.querySelectorAll('canvas');
       return a.toDataURL() === b.toDataURL();
     });
     assert.equal(await page.locator('#zoom').textContent(), zoom);
-    await canvases.first().click();
+    await page.mouse.move(x, y);
+    await page.mouse.up();
     assert.equal(await page.locator('#undo').isDisabled(), true);
-    await swap.click();
     await page.waitForFunction(() => {
       const [a, b] = document.querySelectorAll('canvas');
       return a.toDataURL() !== b.toDataURL();
@@ -86,8 +87,11 @@ async function main() {
     await page.mouse.down();
     await page.mouse.move(x + 80, y + 60, { steps: 8 });
     await page.mouse.up();
-    await swap.click();
+    await swap.focus();
+    await page.keyboard.down('Space');
+    assert.equal(await swap.getAttribute('aria-pressed'), 'true');
     await page.keyboard.press('Escape');
+    await page.keyboard.up('Space');
     assert.equal(await page.locator('#undo').isDisabled(), false);
     assert.equal(await swap.getAttribute('aria-pressed'), 'false');
     await click('eraser');
@@ -107,6 +111,53 @@ async function main() {
     const fused = await pixels();
     assert.equal(fused[0], baseline[0]);
     assert.notEqual(fused[1], baseline[1]);
+    const controls = page.locator('#previewSources button');
+    assert.equal(await controls.count(), 4);
+    const preview = page.locator('.preview');
+    const href = await page.locator('#save').getAttribute('href');
+    const scroll = () => preview.evaluate((el) => [el.scrollLeft, el.scrollTop]);
+    for (const full of [false, true]) {
+      if (full) {
+        await click('actual');
+        await preview.evaluate((el) => el.scrollTo(125, 150));
+      }
+      const position = await scroll();
+      if (full) assert.deepEqual(position, [125, 150]);
+      const samples = new Set();
+      for (let i = 0; i < 4; i++) {
+        await controls.nth(i).hover();
+        await page.mouse.down();
+        assert.equal(
+          await page.locator('#viewing').textContent(),
+          '来源 ' + String.fromCharCode(65 + i),
+        );
+        assert.equal(await page.locator('#image').isVisible(), false);
+        const sample = await page.locator('#reference').evaluate((el) => {
+          const rect = el.getBoundingClientRect(),
+            frame = document.querySelector('.preview').getBoundingClientRect();
+          if (Math.abs(rect.x - frame.x) > 1 || Math.abs(rect.y - frame.y) > 1)
+            throw Error('reference displacement');
+          return el
+            .getContext('2d')
+            .getImageData(0, 0, el.width, el.height)
+            .data.reduce((n, v, j) => (j % 157 ? n : (n + v * j) % 2147483647), 0);
+        });
+        samples.add(sample);
+        await page.mouse.move(5, 5);
+        await page.mouse.up();
+        assert.equal(await page.locator('#image').isVisible(), true);
+        assert.equal(await page.locator('#reference').count(), 0);
+        assert.deepEqual(await scroll(), position);
+        assert.equal(await page.locator('#save').getAttribute('href'), href);
+      }
+      assert.equal(samples.size, 4);
+    }
+    await controls.first().focus();
+    await page.keyboard.down('Enter');
+    assert.equal(await page.locator('#reference').count(), 1);
+    await page.keyboard.up('Enter');
+    assert.equal(await page.locator('#reference').count(), 0);
+    assert.deepEqual(await pixels(), fused);
     const png = await download('save');
     assert.equal(png.readUInt32BE(16), 1440);
     assert.equal(png.readUInt32BE(20), 900);
@@ -139,8 +190,11 @@ async function main() {
     await page.locator('select').nth(1).selectOption('1');
     await idle();
     await page.locator('.pane [data-icon=star]').nth(1).click();
-    await swap.click();
+    await swap.focus();
+    await page.keyboard.down('Space');
+    assert.equal(await swap.getAttribute('aria-pressed'), 'true');
     await page.keyboard.press('Escape');
+    await page.keyboard.up('Space');
     page.once('dialog', (dialog) => dialog.dismiss());
     await page.keyboard.press('ArrowLeft');
     assert.deepEqual(await indices(), [0, 1]);
