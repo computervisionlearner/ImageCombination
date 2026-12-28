@@ -8,7 +8,7 @@ export function describeProject(sources, strokes, overlap, feather, align, legen
       JSON.stringify(
         {
           format: 'ImageCombination',
-          version: 1,
+          version: strokes.some((s) => s.kind === 'lasso') ? 2 : 1,
           base: 'A',
           overlap,
           feather,
@@ -40,7 +40,7 @@ function validate(p) {
   const n = p?.sources?.length;
   if (
     p?.format !== 'ImageCombination' ||
-    p.version !== 1 ||
+    ![1, 2].includes(p.version) ||
     p.base !== 'A' ||
     !Array.isArray(p.sources) ||
     !n ||
@@ -69,6 +69,8 @@ function validate(p) {
         Number.isFinite(s.size) &&
         s.size > 0 &&
         Array.isArray(s.points) &&
+        (s.kind === undefined ||
+          (p.version === 2 && s.kind === 'lasso' && !s.erase && s.points.length >= 3)) &&
         s.points.length &&
         s.points.every((pt) => Array.isArray(pt) && pt.length === 2 && pt.every(Number.isFinite)),
     )

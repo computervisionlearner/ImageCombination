@@ -281,6 +281,78 @@ async function main() {
     assert.notDeepEqual(await download('saveMask'), maskBuffer);
     await click('close');
     await page.reload();
+    await click('demo');
+    await idle();
+    await page.keyboard.press('l');
+    assert.equal(await page.getAttribute('#lasso', 'aria-pressed'), 'true');
+    const contour = async (finish) => {
+      const { x, y, width, height } = await canvases.nth(1).boundingBox();
+      const mouse = (a, b) => page.mouse.move(x + width / 2 + a, y + height / 2 + b, { steps: 4 });
+      await mouse(-50, -40);
+      await page.mouse.down();
+      await mouse(50, -40);
+      await mouse(50, 40);
+      await mouse(-50, 40);
+      if (finish === 'cancel') await page.keyboard.press('Escape');
+      if (finish !== 'open') await mouse(-48, -39);
+      await page.mouse.up();
+    };
+    await contour('open');
+    assert.match(await page.textContent('#toast'), /未闭合/);
+    assert.ok(await page.isDisabled('#undo'));
+    await contour('cancel');
+    assert.ok(await page.isDisabled('#undo'));
+    await contour('close');
+    assert.ok(await page.isEnabled('#undo'));
+    await click('undo');
+    assert.ok(await page.isDisabled('#undo'));
+    await contour('open');
+    assert.ok(await page.isEnabled('#redo'));
+    await click('redo');
+    await page.mouse.move(5, 5);
+    if (process.env.LASSO_PREVIEW) {
+      await page.locator('#toast').waitFor({ state: 'hidden' });
+      await page.screenshot({ path: process.env.LASSO_PREVIEW });
+    }
+    await click('compose');
+    await idle();
+    const drawnMask = await download('saveMask');
+    const drawnJSON = await download('saveRecord');
+    const drawing = JSON.parse(drawnJSON);
+    assert.equal(drawing.version, 2);
+    assert.equal(drawing.strokes.length, 1);
+    assert.equal(drawing.strokes[0].kind, 'lasso');
+    const colors = await page.locator('#saveMask').evaluate(async (el) => {
+      const image = new Image();
+      image.src = el.href;
+      await image.decode();
+      const ctx = document.createElement('canvas').getContext('2d');
+      ctx.canvas.width = image.width;
+      ctx.canvas.height = image.height;
+      ctx.drawImage(image, 0, 0);
+      const pixel = (x, y) =>
+        '#' +
+        Array.from(ctx.getImageData(x, y, 1, 1).data.slice(0, 3), (v) =>
+          v.toString(16).padStart(2, '0'),
+        ).join('');
+      return [pixel(1, 1), pixel(720, 450), pixel(768, 450)];
+    });
+    assert.deepEqual(colors, [
+      drawing.sources[0].maskValue,
+      drawing.sources[1].maskValue,
+      drawing.sources[1].maskValue,
+    ]);
+    await click('close');
+    await page.reload();
+    await click('demo');
+    await idle();
+    await importPair(drawnMask, drawnJSON);
+    assert.ok(await page.isEnabled('#undo'));
+    await click('compose');
+    await idle();
+    assert.deepEqual(await download('saveMask'), drawnMask);
+    await click('close');
+    await page.reload();
     for (const name of ['modelA', 'modelB']) {
       const folder = path.join(tmp, name);
       await fs.mkdir(folder);

@@ -1,3 +1,4 @@
+import { drawOutline, isClosed } from './lasso.js';
 import { masks, paint } from './core.js';
 
 export const $ = (id) => document.getElementById(id);
@@ -16,10 +17,13 @@ export class Editor {
   size = 64;
   overlay = document.createElement('canvas');
 
-  constructor() {
-    for (const t of ['brush', 'eraser', 'move'])
+  constructor(notify) {
+    this.notify = notify;
+    for (const t of ['brush', 'lasso', 'eraser', 'move'])
       $(t).onclick = () => {
+        if (this.drag) return;
         this.tool = t;
+        if (t === 'lasso') notify('沿目标描边，回到起点圆圈内松开填充。Esc 取消。');
         this.refresh();
       };
     $('undo').onclick = () => this.history(this.strokes, this.future);
@@ -44,6 +48,11 @@ export class Editor {
       if (document.querySelector('dialog[open]') || ['INPUT', 'SELECT'].includes(e.target.tagName))
         return;
       const key = e.key.toLowerCase();
+      if (key === 'escape' && this.drag?.stroke.kind === 'lasso') {
+        this.drag = null;
+        this.refresh();
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && key === 'z') {
         e.preventDefault();
         $(e.shiftKey ? 'redo' : 'undo').click();
@@ -55,7 +64,7 @@ export class Editor {
         }
         if (key === '[' || key === ']')
           this.diameter(this.size + (key === '[' ? -1 : 1) * Math.ceil(this.size / 8));
-        const action = { b: 'brush', e: 'eraser', h: 'move', f: 'fit', m: 'show' }[key];
+        const action = { b: 'brush', l: 'lasso', e: 'eraser', h: 'move', f: 'fit', m: 'show' }[key];
         if (action) $(action).click();
       }
     });
@@ -135,7 +144,15 @@ export class Editor {
           size: this.size,
           points: [],
         };
-        this.drag = { pan, stroke, ...this.pointer(e) };
+        this.drag = { pan, stroke, pointerId: e.pointerId, ...this.pointer(e) };
+        if (!pan && this.tool === 'lasso' && !stroke.erase) {
+          $('toast').hidden = true;
+          stroke.kind = 'lasso';
+          stroke.size = 1;
+          this.point(this.drag);
+          this.draw();
+          return;
+        }
         if (!pan) {
           this.strokes.push(stroke);
           this.future = [];
@@ -145,6 +162,7 @@ export class Editor {
         this.refresh();
       };
       canvas.onpointermove = (e) => {
+        if (this.drag && this.drag.pointerId !== e.pointerId) return;
         this.cursor = this.pointer(e);
         const d = this.drag;
         if (d?.pan) {
@@ -154,13 +172,26 @@ export class Editor {
           d.y = this.cursor.y;
           this.fit = false;
         } else if (d) this.point(this.cursor);
-        this.draw(!!d);
+        this.draw(!!d && d.stroke.kind !== 'lasso');
       };
       canvas.onpointerleave = () => {
         this.cursor = null;
         this.draw();
       };
-      canvas.onlostpointercapture = () => {
+      canvas.onpointerup = (e) => {
+        const d = this.drag;
+        if (d?.stroke.kind !== 'lasso' || d.pointerId !== e.pointerId) return;
+        this.point(this.pointer(e));
+        if (isClosed(d.stroke.points, this.scale)) {
+          this.strokes.push(d.stroke);
+          this.future = [];
+          this.show = true;
+        } else this.notify('轮廓未闭合，已取消。请回到起点圆圈内再松开。');
+        this.drag = null;
+        this.refresh();
+      };
+      canvas.onlostpointercapture = (e) => {
+        if (this.drag?.pointerId !== e.pointerId) return;
         this.drag = null;
         this.refresh();
       };
@@ -172,6 +203,11 @@ export class Editor {
     const x = (position.x - this.w / 2) / this.scale + this.cx;
     const y = (position.y - this.h / 2) / this.scale + this.cy;
     const points = this.drag.stroke.points;
+    if (this.drag.stroke.kind === 'lasso') {
+      const prev = points.at(-1);
+      if (!prev || x !== prev[0] || y !== prev[1]) points.push([x, y]);
+      return;
+    }
     // Snap single-pixel strokes to the image pixel grid.
     points.push(this.size === 1 ? [Math.floor(x) + 0.5, Math.floor(y) + 0.5] : [x, y]);
   }
@@ -189,7 +225,9 @@ export class Editor {
   refresh() {
     $('undo').disabled = $('clear').disabled = !this.strokes.length;
     $('redo').disabled = !this.future.length;
-    for (const t of ['brush', 'eraser', 'move', 'show'])
+    for (const t of ['brush', 'lasso', 'eraser', 'move'])
+      $(t).setAttribute('aria-pressed', String(this.tool === t));
+    for (const t of ['brush', 'lasso', 'eraser', 'move', 'show'])
       $(t).classList.toggle('active', t === 'show' ? this.show : t === this.tool);
     const canvas = document.querySelector('#grid canvas');
     if (!canvas) {
@@ -232,7 +270,8 @@ export class Editor {
       overlay.height = h;
       const ctx = overlay.getContext('2d');
       // During a drag replay only new segments, even after hundreds of strokes.
-      const stroke = this.drag?.pan ? null : this.drag?.stroke;
+      const stroke =
+        this.drag?.pan || this.drag?.stroke.kind === 'lasso' ? null : this.drag?.stroke;
       const key = [w, h, s, x, y, this.overlap, this.sources.length].join('/');
       if (stroke && this.cache?.stroke === stroke && this.cache.key === key) {
         const tail = stroke.points.slice(this.cache.end - 1);
@@ -285,8 +324,10 @@ export class Editor {
       ctx.imageSmoothingQuality = 'high';
       ctx.drawImage(image, x - offset.dx * s, y - offset.dy * s, W, H);
       if (visible) ctx.drawImage(overlay, 0, 0);
+      const draft = this.drag?.stroke;
+      if (draft?.kind === 'lasso') drawOutline(ctx, draft.points, s, x, y, color(draft.id));
       ctx.restore();
-      if (this.cursor && !pan) {
+      if (this.cursor && !pan && (this.tool !== 'lasso' || draft?.erase)) {
         ctx.beginPath();
         ctx.arc(this.cursor.x, this.cursor.y, (this.size * s) / 2, 0, 2 * Math.PI);
         ctx.lineWidth = 3;

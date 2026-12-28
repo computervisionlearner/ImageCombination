@@ -1,3 +1,5 @@
+import { fillPolygon } from './lasso.js';
+
 // Offset is a sampling offset: A(x,y) corresponds to source(x+dx,y+dy).
 function correlation(a, b, w, h, dx, dy) {
   const step = Math.max(1, Math.floor(Math.max(w, h) / 320));
@@ -120,7 +122,11 @@ export function masks(count, strokes, overlap, w, h, scale = 1, tx = 0, ty = 0) 
 }
 
 export function paint(layers, strokes, overlap, w, h, scale, tx, ty) {
-  for (const { id, erase, size, points } of strokes) {
+  for (const { id, erase, size, points, kind } of strokes) {
+    if (kind === 'lasso') {
+      fillPolygon(layers, id, points, overlap, w, h, scale, tx, ty);
+      continue;
+    }
     const r = Math.max(0.5, (size * scale) / 2);
     let x = points[0][0] * scale + tx,
       y = points[0][1] * scale + ty;

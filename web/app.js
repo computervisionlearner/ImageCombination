@@ -8,7 +8,7 @@ import { setupLibrary } from './library.js';
 import { addComparison, setupPreview, releaseComparison } from './comparison.js';
 
 decorate();
-const editor = new Editor();
+const editor = new Editor(notify);
 const sources = [];
 const orders = groupOrders(sources);
 let serial = 0;

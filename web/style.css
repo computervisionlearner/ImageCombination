@@ -834,3 +834,50 @@ progress {
 #saveRecord {
   color: var(--accent);
 }
+nav #brush,
+nav #lasso {
+  gap: 5px;
+}
+nav {
+  flex-wrap: wrap;
+  min-height: 54px;
+  height: auto;
+  padding-block: 5px;
+}
+@container (max-width:830px) {
+  nav {
+    padding-inline: 4px;
+    gap: 1px;
+  }
+  nav button {
+    padding: 6px;
+  }
+  nav input[type='range'] {
+    width: 60px;
+  }
+  nav i {
+    margin: 0 3px;
+  }
+}
+@container (max-width:720px) {
+  nav i {
+    display: none;
+  }
+  nav label {
+    gap: 4px;
+  }
+  nav input[type='range'] {
+    width: 45px;
+  }
+  nav button {
+    padding: 5px;
+  }
+}
+@container (max-width:655px) {
+  nav {
+    justify-content: center;
+  }
+  nav .spacer {
+    display: none;
+  }
+}
