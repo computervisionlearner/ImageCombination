@@ -41,6 +41,9 @@
       <button id="redo" title="重做 (Ctrl / ⌘ Shift Z)" data-icon="redo"></button>
       <i></i>
       <button id="settings" title="保存目录和文件名" data-icon="save">保存设置</button>
+      <button id="retouch" title="在合成图上调整线条和灰阶，原图保持不变" data-icon="brush">
+        局部修图<span id="editCount" hidden></span>
+      </button>
       <button id="compose" class="primary" data-icon="layers">一键合成</button>
     </header>
     <main>
@@ -230,7 +233,8 @@
       <div class="sectionHead">
         <b>合成预览</b><span id="resolution"></span>
         <div class="spacer"></div>
-        <button id="actual">查看原图</button
+        <button id="editResult" data-icon="brush">局部修图</button
+        ><button id="actual">查看原图</button
         ><button id="close" data-icon="close" title="关闭"></button>
       </div>
       <div class="row previewBar">
@@ -247,6 +251,63 @@
         <a id="saveMask" download>蒙版 PNG</a>
         <a id="saveRecord" download>蒙版 JSON</a>
         <a id="save" class="primary" download data-icon="save">下载 PNG</a>
+      </div>
+    </dialog>
+    <dialog id="studio" aria-labelledby="studioTitle">
+      <div class="row studioHead">
+        <b id="studioTitle">局部修图</b><span id="canvasInfo"></span>
+        <div class="spacer"></div>
+        <button id="lineUndo" data-icon="undo" title="撤销修图">撤销</button>
+        <button id="lineRedo" data-icon="redo" title="重做修图">重做</button>
+        <button id="before">按住看原图</button>
+        <i></i>
+        <button id="discard">取消</button>
+        <button id="keep">应用并返回</button>
+        <button id="exportEdits" class="primary">应用并合成</button>
+      </div>
+      <div class="studioBody">
+        <div class="linePanel">
+          <b>线条工具</b>
+          <div id="lineTools">
+            <button data-tool="tone">锐度与灰阶</button><button data-tool="heal">消除笔</button>
+            <button data-tool="straighten">线条拉直</button
+            ><button data-tool="width">线条粗细</button>
+          </div>
+          <p id="lineTip"></p>
+          <div class="switch" id="lineSelection">
+            <button id="lineBrush">画笔涂选</button><button id="lineLasso">围选填充</button>
+          </div>
+          <label id="lineSizeRow"
+            >笔径<input id="lineSize" type="range" min="1" max="512" value="28" /><input
+              id="linePixels"
+              type="number"
+              min="1"
+              max="512"
+              value="28"
+              aria-label="修图笔径"
+            />px</label
+          >
+          <div class="sectionHead">
+            <b id="paramTitle"></b><button id="lineReset" class="link">恢复默认</button>
+          </div>
+          <div id="lineOptions"></div>
+          <p id="lineFeedback" role="status"></p>
+          <div class="sectionHead">
+            <b id="historyCount"></b><button id="newLine" class="link">下一笔</button>
+          </div>
+          <div id="editList"></div>
+        </div>
+        <div class="lineWorkspace">
+          <div id="lineStage"></div>
+          <div class="row studioFoot">
+            <span>滚轮缩放 · 空格拖动平移 · Esc 取消描画</span>
+            <div class="spacer"></div>
+            <button id="lineMinus" data-icon="minus" title="缩小"></button>
+            <button id="lineZoom" title="查看原始尺寸">100%</button>
+            <button id="linePlus" data-icon="plus" title="放大"></button>
+            <button id="lineFit">适应窗口</button>
+          </div>
+        </div>
       </div>
     </dialog>
     <dialog id="options">

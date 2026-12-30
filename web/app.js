@@ -1,3 +1,4 @@
+import { openStudio } from './studio.js';
 import { Editor, $, color, tag } from './editor.js';
 import { decorate, foldersFromDrop, samples } from './ui.js';
 
@@ -17,6 +18,7 @@ let serial = 0;
 const saveOutput = setupOutput(sources);
 const preview = setupPreview(sources);
 const library = setupLibrary(sources, changeImages, editor);
+let edits = [];
 let winner = null,
   overlap = false,
   currentWorker,
@@ -107,8 +109,8 @@ async function align() {
 
 function allowReset() {
   return (
-    !(editor.strokes.length || editor.future.length || winner) ||
-    confirm('更改对比图组将清空笔迹与优胜标记，继续吗？')
+    !(editor.strokes.length || editor.future.length || winner || edits.length) ||
+    confirm('更改对比图组将清空笔迹、局部修图与优胜标记，继续吗？')
   );
 }
 
@@ -134,6 +136,7 @@ function changeImages(requested) {
       s.index = index;
     }
     winner = null;
+    edits = [];
     editor.reset();
     orders.restore();
     if (requested.length === 1) library(changes[0][0]);
@@ -269,6 +272,7 @@ function importMask(files) {
     $('align').checked = p.align;
     $('feather').value = p.feather;
     $('feather').oninput();
+    edits = p.edits;
     editor.strokes = p.strokes;
     editor.future = [];
     editor.fit = editor.show = true;
@@ -299,7 +303,9 @@ function render() {
   $('choice').classList.toggle('selected', !!winner);
   $('vote').disabled = !winner;
   $('settings').disabled = !n;
-  $('compose').disabled = !n || !compatible();
+  $('retouch').disabled = $('compose').disabled = !n || !compatible();
+  $('editCount').hidden = !edits.length;
+  $('editCount').textContent = edits.length;
   const cols = n === 1 ? 1 : n <= 4 ? 2 : Math.ceil(Math.sqrt(n));
   grid.style.gridTemplateColumns = 'repeat(' + cols + ', minmax(0,1fr))';
   grid.style.gridTemplateRows =
@@ -353,6 +359,7 @@ function render() {
       if (!allowReset()) return;
       run('正在更新…', async () => {
         winner = null;
+        edits = [];
         editor.reset();
         sources.splice(i, 1);
         orders.remember();
@@ -441,12 +448,21 @@ $('vote').onclick = () => {
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 };
 
-$('compose').onclick = async () => {
-  if (!editor.strokes.length) notify('尚无选区，将输出 A 图');
+$('compose').onclick = () => compose(false);
+$('retouch').onclick = () => compose(true);
+$('editResult').onclick = () => {
+  $('result').close();
+  compose(true);
+};
+
+async function compose(editing) {
+  if (!editing && !editor.strokes.length && !edits.length) notify('尚无选区，将输出 A 图');
   const settings = harmony.read();
   const result = await run('正在融合细节…', () =>
     worker('compose', {
       harmony: settings,
+      editing,
+      edits: editing ? [] : edits,
       colors: sources.map((_, i) => color(i)),
       offsets: sources.map((s) => s.offset),
       strokes: editor.strokes,
@@ -456,6 +472,23 @@ $('compose').onclick = async () => {
     }),
   );
   if (!result) return;
+  if (editing) {
+    try {
+      const saved = await openStudio(result, edits);
+      if (saved) {
+        edits = saved.edits;
+        $('editCount').hidden = !edits.length;
+        $('editCount').textContent = edits.length;
+        if (saved.export) return compose(false);
+        notify('已应用 ' + edits.length + ' 笔局部修图，点击一键合成保存');
+      }
+    } catch (e) {
+      notify(e.message);
+    } finally {
+      result.close();
+    }
+    return;
+  }
   const { blob, mask, legend } = result;
   const record = describeProject(
     sources,
@@ -465,6 +498,7 @@ $('compose').onclick = async () => {
     $('align').checked,
     legend,
     settings,
+    edits,
   );
   const { width, height } = sources[0].image;
   $('resolution').textContent =
@@ -488,7 +522,7 @@ $('compose').onclick = async () => {
   $('saveRecord').href = URL.createObjectURL(record);
   preview(image);
   $('result').showModal();
-};
+}
 $('close').onclick = () => $('result').close();
 $('result').onclose = () => {
   releaseComparison();

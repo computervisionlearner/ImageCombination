@@ -1,3 +1,4 @@
+import { validEdit } from './retouch.js';
 import { preset, validHarmony } from './harmony.js';
 import { color, tag } from './editor.js';
 import { readBlob } from './storage.js';
@@ -10,6 +11,7 @@ export function describeProject(
   align,
   legend,
   harmony = preset('classic'),
+  edits = [],
 ) {
   const values = Object.keys(legend);
   return new Blob(
@@ -17,7 +19,8 @@ export function describeProject(
       JSON.stringify(
         {
           format: 'ImageCombination',
-          version: 3,
+          version: edits.length ? 4 : 3,
+          edits: edits.length ? edits : undefined,
           harmony,
           base: 'A',
           overlap,
@@ -50,8 +53,9 @@ function validate(p) {
   const n = p?.sources?.length;
   if (
     p?.format !== 'ImageCombination' ||
-    ![1, 2, 3].includes(p.version) ||
-    (p.version === 3 && !validHarmony(p.harmony)) ||
+    ![1, 2, 3, 4].includes(p.version) ||
+    (p.version >= 3 && !validHarmony(p.harmony)) ||
+    (p.version === 4 && (!Array.isArray(p.edits) || !p.edits.every(validEdit))) ||
     p.base !== 'A' ||
     !Array.isArray(p.sources) ||
     !n ||
@@ -96,6 +100,7 @@ export async function readProject(files, sources, worker) {
   if (!json || !png || files.length !== 2) throw new Error('请同时选择 mask 中配套的 PNG 和 JSON');
   const p = JSON.parse(await json.text());
   validate(p);
+  if (p.version < 4) p.edits = [];
   if (p.version < 3) p.harmony = preset('classic');
   if (sources.length !== p.sources.length)
     throw new Error('请先只添加这组原始文件夹：' + p.sources.map((s) => s.folder).join('、'));
