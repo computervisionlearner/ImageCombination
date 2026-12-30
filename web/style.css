@@ -164,7 +164,7 @@ small {
 }
 #sources {
   flex: auto;
-  min-height: 126px;
+  min-height: 200px;
   overflow: auto;
   padding: 0 12px 10px;
 }
@@ -880,4 +880,46 @@ nav {
   nav .spacer {
     display: none;
   }
+}
+
+.baseChoice select,
+.modeChoice select {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 4px 6px;
+}
+.baseChoice + .ref {
+  margin-top: 6px;
+}
+.modeChoice {
+  border-top: 1px solid var(--line);
+  margin-top: 12px;
+}
+.modeChoice select {
+  color: var(--accent);
+}
+#harmonyDetails {
+  font-size: 12px;
+  margin-top: 8px;
+}
+#harmonyDetails summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+#harmonyDetails p {
+  margin: 6px 0;
+}
+#harmonyDetails label {
+  margin-top: 10px;
+}
+#resetHarmony {
+  margin: 8px 0 0 auto;
+  font-size: 12px;
+}
+#sidebar > section {
+  flex: none;
+}
+#harmonyDetails[open] {
+  padding-bottom: 2px;
 }

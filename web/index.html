@@ -57,7 +57,7 @@
           </button>
         </div>
         <input type="file" webkitdirectory multiple id="folder" hidden />
-        <div class="sortHint">拖动文件夹标题排序 · 首位为基底</div>
+        <div class="sortHint">拖动标题排序 · 每组单独记住基底</div>
         <div id="sources"></div>
         <input id="maskFiles" type="file" multiple accept=".png,.json" hidden />
         <div class="row imports">
@@ -84,7 +84,40 @@
           <label title="默认保留同尺寸图片的原始坐标。仅当来源存在平移时开启。"
             >自动配准<input type="checkbox" id="align"
           /></label>
-          <div class="ref" data-icon="layers">A 图作为颜色基底，填充空白选区</div>
+          <label class="baseChoice"
+            >本组基底<select id="baseSource" title="将选中来源移到首位，设为 A 图"></select
+          ></label>
+          <div class="ref" data-icon="layers">颜色与空白区域始终取自本组 A 图</div>
+          <div class="modeChoice">
+            <label
+              >融合协调<select id="harmonyMode">
+                <option value="smart">智能协调</option>
+                <option value="detail">细节优先</option>
+                <option value="natural">自然优先</option>
+                <option value="classic">经典模式</option>
+              </select></label
+            >
+            <details id="harmonyDetails">
+              <summary>协调参数</summary>
+              <p id="modeNote"></p>
+              <div id="tuning">
+                <label title="只限制异常的高频增强，0% 关闭该项"
+                  >锐度协调<input type="range" id="sharpness" min="0" max="100" /><output
+                    id="sharpnessValue"
+                  ></output
+                ></label>
+                <label title="只限制异常的中频增强，0% 关闭该项"
+                  >局部反差<input type="range" id="contrast" min="0" max="100" /><output
+                    id="contrastValue"
+                  ></output
+                ></label>
+                <label>平坦区噪声协调<input type="checkbox" id="noise" /></label>
+                <label>过度锐化抑制<input type="checkbox" id="ringing" /></label>
+                <label>智能接缝<input type="checkbox" id="seams" /></label>
+                <button class="link" id="resetHarmony">恢复当前模式默认值</button>
+              </div>
+            </details>
+          </div>
         </section>
         <section>
           <div class="sectionHead"><b>整图评选</b><span id="choice">未标记</span></div>

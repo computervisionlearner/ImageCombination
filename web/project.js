@@ -1,14 +1,24 @@
+import { preset, validHarmony } from './harmony.js';
 import { color, tag } from './editor.js';
 import { readBlob } from './storage.js';
 
-export function describeProject(sources, strokes, overlap, feather, align, legend) {
+export function describeProject(
+  sources,
+  strokes,
+  overlap,
+  feather,
+  align,
+  legend,
+  harmony = preset('classic'),
+) {
   const values = Object.keys(legend);
   return new Blob(
     [
       JSON.stringify(
         {
           format: 'ImageCombination',
-          version: strokes.some((s) => s.kind === 'lasso') ? 2 : 1,
+          version: 3,
+          harmony,
           base: 'A',
           overlap,
           feather,
@@ -40,7 +50,8 @@ function validate(p) {
   const n = p?.sources?.length;
   if (
     p?.format !== 'ImageCombination' ||
-    ![1, 2].includes(p.version) ||
+    ![1, 2, 3].includes(p.version) ||
+    (p.version === 3 && !validHarmony(p.harmony)) ||
     p.base !== 'A' ||
     !Array.isArray(p.sources) ||
     !n ||
@@ -70,7 +81,7 @@ function validate(p) {
         s.size > 0 &&
         Array.isArray(s.points) &&
         (s.kind === undefined ||
-          (p.version === 2 && s.kind === 'lasso' && !s.erase && s.points.length >= 3)) &&
+          (p.version >= 2 && s.kind === 'lasso' && !s.erase && s.points.length >= 3)) &&
         s.points.length &&
         s.points.every((pt) => Array.isArray(pt) && pt.length === 2 && pt.every(Number.isFinite)),
     )
@@ -85,6 +96,7 @@ export async function readProject(files, sources, worker) {
   if (!json || !png || files.length !== 2) throw new Error('请同时选择 mask 中配套的 PNG 和 JSON');
   const p = JSON.parse(await json.text());
   validate(p);
+  if (p.version < 3) p.harmony = preset('classic');
   if (sources.length !== p.sources.length)
     throw new Error('请先只添加这组原始文件夹：' + p.sources.map((s) => s.folder).join('、'));
   const staged = [],

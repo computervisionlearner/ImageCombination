@@ -4,6 +4,7 @@ import { decorate, foldersFromDrop, samples } from './ui.js';
 import { desktop, chooseSource, setupOutput, readBlob } from './storage.js';
 import { describeProject, readProject } from './project.js';
 import { groupOrders, reorder, enableSort } from './order.js';
+import { harmonyPanel } from './harmony-panel.js';
 import { setupLibrary } from './library.js';
 import { addComparison, setupPreview, releaseComparison } from './comparison.js';
 
@@ -11,6 +12,7 @@ decorate();
 const editor = new Editor(notify);
 const sources = [];
 const orders = groupOrders(sources);
+const harmony = harmonyPanel();
 let serial = 0;
 const saveOutput = setupOutput(sources);
 const preview = setupPreview(sources);
@@ -235,6 +237,11 @@ function moveSource(from, to) {
   });
 }
 
+$('baseSource').onchange = () => {
+  const from = $('baseSource').selectedIndex;
+  if (from > 0) moveSource(from, 0);
+};
+
 $('importMask').onclick = () => {
   if (!sources.length) return notify('请先添加合成时使用的原始文件夹');
   notify('请同时选择 mask 目录中同一版本的 PNG 和 JSON');
@@ -258,6 +265,7 @@ function importMask(files) {
     orders.remember();
     winner = null;
     overlap = p.overlap;
+    harmony.apply(p.harmony);
     $('align').checked = p.align;
     $('feather').value = p.feather;
     $('feather').oninput();
@@ -276,6 +284,10 @@ function render() {
     n = sources.length;
   grid.replaceChildren();
   list.replaceChildren();
+  const baseChoice = $('baseSource');
+  baseChoice.replaceChildren(...sources.map((s, i) => new Option(tag(i) + ' · ' + s.name, i)));
+  baseChoice.disabled = n < 2;
+  if (!n) baseChoice.add(new Option('等待导入'));
   $('count').textContent = n;
   $('empty').hidden = !!n;
   $('exclusive').classList.toggle('active', !overlap);
@@ -431,8 +443,10 @@ $('vote').onclick = () => {
 
 $('compose').onclick = async () => {
   if (!editor.strokes.length) notify('尚无选区，将输出 A 图');
+  const settings = harmony.read();
   const result = await run('正在融合细节…', () =>
     worker('compose', {
+      harmony: settings,
       colors: sources.map((_, i) => color(i)),
       offsets: sources.map((s) => s.offset),
       strokes: editor.strokes,
@@ -450,9 +464,11 @@ $('compose').onclick = async () => {
     +$('feather').value,
     $('align').checked,
     legend,
+    settings,
   );
   const { width, height } = sources[0].image;
-  $('resolution').textContent = width + ' × ' + height + ' · PNG';
+  $('resolution').textContent =
+    width + ' × ' + height + ' · PNG · ' + $('harmonyMode').selectedOptions[0].text;
   const image = await run('正在保存 PNG…', async () => {
     try {
       $('savedPath').textContent = await saveOutput({ image: blob, mask, record });

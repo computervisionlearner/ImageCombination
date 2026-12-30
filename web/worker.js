@@ -1,5 +1,6 @@
 import { MaskPalette } from './mask.js';
-import { register, refine, luminance, masks, halo, fuse } from './core.js';
+import { register, refine, luminance, masks, halo } from './core.js';
+import { combine, fusionPadding } from './harmony.js';
 
 function surface(w, h) {
   const ctx = new OffscreenCanvas(w, h).getContext('2d', {
@@ -57,13 +58,23 @@ function align(images) {
   });
 }
 
-async function compose({ images, offsets, strokes, overlap, weights, feather, colors, verify }) {
+async function compose({
+  images,
+  offsets,
+  strokes,
+  overlap,
+  weights,
+  feather,
+  colors,
+  verify,
+  harmony,
+}) {
   const { width: W, height: H } = images[0];
   const output = verify ? null : surface(W, H),
     palette = new MaskPalette(colors),
     mask = verify ? null : surface(W, H),
     tile = 768,
-    pad = halo(feather);
+    pad = verify ? halo(feather) : fusionPadding(feather, harmony);
   const ctx = surface(tile + 2 * pad, tile + 2 * pad);
   let done = 0;
   for (let y = 0; y < H; y += tile)
@@ -100,7 +111,7 @@ async function compose({ images, offsets, strokes, overlap, weights, feather, co
       mask.putImageData(new ImageData(rgba, tw, th), x, y);
       const base = read(0);
       if (layers.some((layer, i) => i > 0 && layer.includes(1)))
-        fuse(base.data, (i) => read(i).data, layers, weights, w, h, feather);
+        combine(base.data, (i) => read(i).data, layers, weights, w, h, feather, harmony);
       output.putImageData(
         base,
         left,

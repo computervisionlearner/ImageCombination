@@ -43,6 +43,17 @@ async function main() {
         (t) => t === '采样偏移 0.00, 0.00 px',
       ),
     );
+    assert.equal(await page.inputValue('#harmonyMode'), 'smart');
+    await page.selectOption('#harmonyMode', 'detail');
+    await page.locator('#harmonyDetails summary').click();
+    assert.equal(await page.isChecked('#noise'), false);
+    await page.selectOption('#harmonyMode', 'natural');
+    await page.fill('#sharpness', '41');
+    await click('resetHarmony');
+    assert.equal(await page.inputValue('#sharpness'), '90');
+    await page.fill('#sharpness', '57');
+    await click('ringing');
+    await page.locator('#harmonyDetails summary').click();
     await click('align');
     await idle();
     assert.match(await page.locator('.meta').nth(1).getAttribute('title'), /偏移 3\./);
@@ -236,6 +247,14 @@ async function main() {
     const savedProject = JSON.parse(recordBuffer);
     assert.equal(savedProject.sources[1].weight, 3);
     assert.equal(savedProject.align, true);
+    assert.deepEqual(savedProject.harmony, {
+      mode: 'natural',
+      sharpness: 57,
+      contrast: 80,
+      noise: true,
+      ringing: false,
+      seams: true,
+    });
     assert.ok(savedProject.overlap);
     assert.ok(savedProject.strokes.length >= 3);
     await click('close');
@@ -268,6 +287,9 @@ async function main() {
     );
     await idle();
     assert.equal(await page.isChecked('#align'), true);
+    assert.equal(await page.inputValue('#harmonyMode'), 'natural');
+    assert.equal(await page.inputValue('#sharpness'), '57');
+    assert.equal(await page.isChecked('#ringing'), false);
     assert.equal(await page.locator('.source input').nth(1).inputValue(), '3');
     await click('compose');
     await idle();
@@ -280,6 +302,13 @@ async function main() {
     await idle();
     assert.notDeepEqual(await download('saveMask'), maskBuffer);
     await click('close');
+    await page.reload();
+    await click('demo');
+    await idle();
+    const oldBrush = { ...savedProject, version: 1 };
+    delete oldBrush.harmony;
+    await importPair(maskBuffer, Buffer.from(JSON.stringify(oldBrush)));
+    assert.equal(await page.inputValue('#harmonyMode'), 'classic');
     await page.reload();
     await click('demo');
     await idle();
@@ -314,12 +343,21 @@ async function main() {
       await page.locator('#toast').waitFor({ state: 'hidden' });
       await page.screenshot({ path: process.env.LASSO_PREVIEW });
     }
+    if (process.env.HARMONY_PREVIEW) {
+      await page.locator('#toast').waitFor({ state: 'hidden' });
+      await page.locator('#harmonyDetails summary').click();
+      await page.locator('#resetHarmony').scrollIntoViewIfNeeded();
+      await page.screenshot({ path: process.env.HARMONY_PREVIEW });
+      await page.locator('#harmonyDetails summary').click();
+    }
     await click('compose');
     await idle();
+    const drawnPNG = await download('save');
     const drawnMask = await download('saveMask');
     const drawnJSON = await download('saveRecord');
     const drawing = JSON.parse(drawnJSON);
-    assert.equal(drawing.version, 2);
+    assert.equal(drawing.version, 3);
+    assert.equal(drawing.harmony.mode, 'smart');
     assert.equal(drawing.strokes.length, 1);
     assert.equal(drawing.strokes[0].kind, 'lasso');
     const colors = await page.locator('#saveMask').evaluate(async (el) => {
@@ -351,6 +389,30 @@ async function main() {
     await click('compose');
     await idle();
     assert.deepEqual(await download('saveMask'), drawnMask);
+    assert.deepEqual(await download('save'), drawnPNG);
+    await click('close');
+    await page.reload();
+    await click('demo');
+    await idle();
+    await importPair(
+      drawnMask,
+      Buffer.from(JSON.stringify({ ...drawing, harmony: { mode: 'bogus' } })),
+    );
+    assert.match(await page.textContent('#toast'), /无效/);
+    assert.ok(await page.isDisabled('#undo'));
+    const oldLasso = { ...drawing, version: 2 };
+    delete oldLasso.harmony;
+    await importPair(drawnMask, Buffer.from(JSON.stringify(oldLasso)));
+    assert.equal(await page.inputValue('#harmonyMode'), 'classic');
+    await click('compose');
+    await idle();
+    const oldPNG = await download('save');
+    await click('close');
+    await page.selectOption('#harmonyMode', 'smart');
+    await page.selectOption('#harmonyMode', 'classic');
+    await click('compose');
+    await idle();
+    assert.deepEqual(await download('save'), oldPNG);
     await click('close');
     await page.reload();
     for (const name of ['modelA', 'modelB']) {
@@ -364,7 +426,8 @@ async function main() {
       );
       await idle();
     }
-    const indices = () => page.locator('select').evaluateAll((s) => s.map((e) => e.selectedIndex));
+    const indices = () =>
+      page.locator('.source select').evaluateAll((s) => s.map((e) => e.selectedIndex));
     await page.locator('.source .row').nth(1).click();
     await columns.nth(1).locator('button').nth(1).click();
     await idle();
@@ -375,9 +438,9 @@ async function main() {
     await page.keyboard.press('ArrowLeft');
     await idle();
     assert.deepEqual(await indices(), [0, 1]);
-    await page.locator('select').nth(1).selectOption('0');
+    await page.locator('.source select').nth(1).selectOption('0');
     await idle();
-    await page.locator('select').nth(1).selectOption('1');
+    await page.locator('.source select').nth(1).selectOption('1');
     await idle();
     await page.locator('.pane [data-icon=star]').nth(1).click();
     await swap.focus();
@@ -489,6 +552,78 @@ async function main() {
         await fs.readFile(path.join(tmp, 'combine', 'one.png')),
         await download('save'),
       );
+      await click('close');
+
+      // Four folders, two different bases. Preserve all three files of group 1.
+      await page.reload();
+      for (let i = 1; i <= 4; i++) {
+        const dir = path.join(tmp, 'sr' + i);
+        await fs.mkdir(dir);
+        for (const group of [1, 2]) {
+          const data = await page.evaluate(
+            ([i, group]) => {
+              const c = document.createElement('canvas');
+              c.width = 128;
+              c.height = 96;
+              const ctx = c.getContext('2d');
+              ctx.fillStyle = 'rgb(' + i * 40 + ',100,' + group * 40 + ')';
+              ctx.fillRect(0, 0, 128, 96);
+              ctx.fillStyle = 'white';
+              ctx.fillRect(64, 40, i, 12);
+              return c.toDataURL().split(',')[1];
+            },
+            [i, group],
+          );
+          await fs.writeFile(path.join(dir, 'scene' + group + '.png'), Buffer.from(data, 'base64'));
+        }
+        await page.setInputFiles('#folder', dir);
+        await idle();
+      }
+      let firstGroup;
+      const history = () =>
+        Promise.all(
+          ['combine/scene1.png', 'mask/scene1.png', 'mask/scene1.json'].map((f) =>
+            fs.readFile(path.join(tmp, f)),
+          ),
+        );
+      for (const group of [1, 2]) {
+        if (group === 2) {
+          await click('next');
+          await idle();
+          await page.selectOption('#baseSource', '1');
+          await idle();
+        }
+        await checkOrder('sr' + group);
+        await canvases.last().click();
+        await click('compose');
+        await click('pickParent');
+        await idle();
+        assert.equal(JSON.parse(await download('saveRecord')).sources[0].folder, 'sr' + group);
+        const color = await page.locator('#save').evaluate(async (el) => {
+          const image = new Image();
+          image.src = el.href;
+          await image.decode();
+          const ctx = document.createElement('canvas').getContext('2d');
+          ctx.drawImage(image, 0, 0);
+          return [...ctx.getImageData(0, 0, 1, 1).data];
+        });
+        assert.deepEqual(color, [40 * group, 100, 40 * group, 255]);
+        await click('close');
+        if (group === 1) firstGroup = await history();
+      }
+      await click('prev');
+      await idle();
+      await checkOrder('sr1');
+      assert.deepEqual(await history(), firstGroup);
+      await click('next');
+      await idle();
+      await checkOrder('sr2');
+      await importPair(firstGroup[1], firstGroup[2]);
+      await checkOrder('sr1');
+      await click('compose');
+      await idle();
+      assert.deepEqual(await download('save'), firstGroup[0]);
+      assert.deepEqual(await history(), firstGroup);
       await click('close');
     }
     assert.deepEqual(errors, []);
