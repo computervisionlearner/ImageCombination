@@ -91,11 +91,18 @@ async function main() {
     await click('sidebarToggle');
     await click('libraryToggle');
     await page.setViewportSize({ width: 960, height: 740 });
-    assert.ok(await page.locator('#photos').evaluate((el) => el.scrollWidth > el.clientWidth));
+    // Panel widths are updated by ResizeObserver after the viewport changes.
+    await page.waitForFunction(() => {
+      const el = document.querySelector('#photos');
+      return el.scrollWidth > el.clientWidth;
+    });
     await page.locator('.source .row').last().click();
-    assert.ok(await page.locator('#photos').evaluate((el) => el.scrollLeft > 0));
+    await page.waitForFunction(() => document.querySelector('#photos').scrollLeft > 0);
     await page.setViewportSize({ width: 1440, height: 930 });
-    await page.waitForTimeout(100);
+    await page.waitForFunction(() => {
+      const el = document.querySelector('#photos');
+      return el.scrollWidth === el.clientWidth;
+    });
     const pixels = () =>
       page.locator('#save').evaluate(async (a) => {
         const image = new Image();
