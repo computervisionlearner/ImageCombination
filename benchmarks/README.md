@@ -1,4 +1,8 @@
-# ImageCombination v0.10.0 性能评估
+# ImageCombination 性能基准
+
+当前版本的测试方法、数据和复现步骤见 [v0.11.0 大图融合测试](v0.11.0.md)。下文保留早期 JavaScript 预览版与原生 C++ 单项实验的历史记录。
+
+## v0.10.0 性能评估
 
 2026-12-31 · 对照版本为 GitHub 的 v0.10.0（907800f），实验分支为本地 `perf/fusion-v0.10.0`。优化只进入本地预览版。预览版仍由 Go 启动浏览器，在 Web Worker 中使用 JavaScript 计算。C++ 代码仅供独立测量。
 

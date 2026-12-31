@@ -19,3 +19,18 @@
 版本标签沿用 `vX.Y.Z`。手动上传的每个附件都带版本号和发布日期，日期格式为 `YYYY-MM-DD`，例如 `ImageCombination-v0.10.0-2026-12-31-Windows-x64.exe`。GitHub 自动生成的源码链接沿用标签名称。
 
 将同一版本的 `ImageCombination.exe`、带执行权限的 `ImageCombination-macOS-universal`、`LICENSE` 与 `RELEASE.md` 放入 `dist/vX.Y.Z/`，确认 package.json 版本号与本地标签一致。用 Python 3.9 或更高版本运行 `python3 scripts/package_release.py`，默认采用本地日期，也可指定 `--date YYYY-MM-DD`。脚本从标签提取源码，生成 Windows 可执行文件、macOS 通用压缩包、含源码的双平台压缩包及 SHA-256 校验文件。上传前核对生成目录与发布标签，在发布草稿中核验四个附件后再公开。
+
+## C++ 滤波与一致性
+
+使用 WASI SDK 35.0 构建内嵌的 WebAssembly，或者使用带 wasm32 目标和 wasm-ld 的 Clang。模块不依赖系统调用和外部库。日常 Go 构建直接嵌入已提交的模块。
+
+```sh
+export WASI_SDK_PATH=/path/to/wasi-sdk
+./scripts/build_wasm.sh
+node --test tests/kernels.test.js
+npm test
+go build -trimpath -o ImageCombination .
+node tests/acceleration.cjs ./ImageCombination /path/to/previous-release
+```
+
+提交 C++ 变动时一并提交生成的 web/filters.wasm。禁止使用会重排浮点运算的快速数学编译选项。基准中若成图、蒙版或颜色映射有差异，请先定位差异再发布。复测脚本及测试边界见 [v0.11.0 性能报告](benchmarks/v0.11.0.md)。

@@ -1,4 +1,4 @@
-import { blur, fuse, halo, luminance, normalize } from './core.js';
+import { blur, fuse, halo, luminance, normalizer, featherMasks } from './core.js';
 
 export const presets = {
   smart: { sharpness: 60, contrast: 50, noise: true, ringing: true, seams: true },
@@ -43,8 +43,8 @@ function measure(rgba, y, w, h) {
   return { fine: blur(fine, w, h, 3), mid: blur(mid, w, h, 3) };
 }
 
-function references(base, ref, read, active, weights, w, h) {
-  const first = measure(base, ref, w, h);
+function references(base, ref, read, active, weights, w, h, filters) {
+  const first = filters ? filters.measure(base, ref, true) : measure(base, ref, w, h);
   const maps = [first];
   const fine = first.fine.slice(),
     mid = first.mid.slice();
@@ -54,7 +54,9 @@ function references(base, ref, read, active, weights, w, h) {
   for (let id = 1; id < active.length; id++) {
     if (!weights[id]) continue;
     const rgba = read(id);
-    const m = measure(rgba, luminance(rgba), w, h);
+    const m = filters
+      ? filters.measure(rgba, luminance(rgba), active[id])
+      : measure(rgba, luminance(rgba), w, h);
     if (active[id]) maps[id] = m;
     for (let i = 0; i < ref.length; i++) {
       if (rgba[i * 4 + 3] !== 255) continue;
@@ -147,28 +149,32 @@ function haloPair(ref, d, low, i, w) {
   return paired;
 }
 
-export function combine(base, read, layers, weights, w, h, feather, options) {
+export function combine(base, read, layers, weights, w, h, feather, options, kernels) {
+  const filters = kernels?.tile(w, h);
   if (
     options.mode === 'classic' ||
     !(options.sharpness || options.contrast || options.noise || options.ringing || options.seams)
   )
-    return fuse(base, read, layers, weights, w, h, feather);
+    return fuse(base, read, layers, weights, w, h, feather, filters);
   const active = layers.map((layer, id) => id > 0 && weights[id] > 0 && layer.includes(1));
   if (!active.some(Boolean)) return base;
   const ref = luminance(base),
-    alphas = normalize(layers, weights);
+    fill = normalizer(layers, weights),
+    alpha = new Float32Array(w * h);
+  filters?.setReference(ref);
   const delta = new Float32Array(ref.length);
-  const { maps, fine, mid } = references(base, ref, read, active, weights, w, h);
+  const { maps, fine, mid } = references(base, ref, read, active, weights, w, h, filters);
   const sharp = options.sharpness / 100,
     contrast = options.contrast / 100;
   for (let id = 1; id < layers.length; id++) {
     if (!active[id]) continue;
     const src = read(id),
       y = luminance(src);
-    const noise = options.noise ? grain(y, w, h) : null;
-    const [d, l1, l2, l5, l9] = bands(src, y, ref, w, h);
-    const narrow = blur(alphas[id], w, h, Math.ceil(feather / 3));
-    const wide = blur(alphas[id], w, h, feather);
+    const planes = filters?.bands(src, y, options.noise);
+    const noise = options.noise ? (planes?.[7] ?? grain(y, w, h)) : null;
+    const [d, l1, l2, l5, l9] = planes ?? bands(src, y, ref, w, h);
+    fill(id, alpha);
+    const [narrow, wide] = featherMasks(alpha, w, h, feather, filters);
     const m = maps[id];
     for (let i = 0; i < ref.length; i++) {
       if (!wide[i] && !narrow[i]) continue;
@@ -176,7 +182,7 @@ export function combine(base, read, layers, weights, w, h, feather, options) {
       // Interpolate between normalized masks using the same edge map for
       // every model, so overlap weights still sum to one across the seam.
       const protect = options.seams ? edge : 0;
-      const f = narrow[i] + 0.65 * protect * (alphas[id][i] - narrow[i]);
+      const f = narrow[i] + 0.65 * protect * (alpha[i] - narrow[i]);
       const b = wide[i] + 0.8 * protect * (narrow[i] - wide[i]);
       const high = excess(m.fine[i], fine[i], 3);
       const medium = excess(m.mid[i], mid[i], 5);

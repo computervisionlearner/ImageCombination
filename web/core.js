@@ -161,20 +161,25 @@ export function paint(layers, strokes, overlap, w, h, scale, tx, ty) {
   }
 }
 
-export function normalize(layers, weights) {
+export function normalizer(layers, weights) {
   const sum = new Float32Array(layers[0].length);
   layers.forEach((layer, id) => {
     for (let i = 0; i < sum.length; i++) sum[i] += layer[i] * weights[id];
   });
   // Avoid the iterable conversion and callback per pixel of TypedArray.from.
-  return layers.map((layer, id) => {
-    const result = new Float32Array(sum.length);
+  return (id, result = new Float32Array(sum.length)) => {
+    const layer = layers[id];
     const weight = weights[id],
       fallback = id === 0 ? 1 : 0;
     for (let i = 0; i < sum.length; i++)
       result[i] = sum[i] ? (layer[i] * weight) / sum[i] : fallback;
     return result;
-  });
+  };
+}
+
+export function normalize(layers, weights) {
+  const fill = normalizer(layers, weights);
+  return layers.map((_, id) => fill(id));
 }
 
 // Two separable box passes give a triangular kernel with finite support.
@@ -225,13 +230,24 @@ export function halo(feather) {
   return 2 * Math.max(9, feather);
 }
 
+// Slots 5 and 6 are free after the residuals are computed.
+export function featherMasks(alpha, w, h, feather, filters) {
+  if (!feather) return [alpha, alpha];
+  const narrow = Math.ceil(feather / 3);
+  return filters
+    ? filters.pair(alpha, narrow, feather, 5)
+    : [blur(alpha, w, h, narrow), blur(alpha, w, h, feather)];
+}
+
 // Only transfer luminance residuals. Neutral clipping preserves A's chroma.
-export function fuse(base, read, layers, weights, w, h, feather) {
-  const alphas = normalize(layers, weights),
+export function fuse(base, read, layers, weights, w, h, feather, filters) {
+  const fill = normalizer(layers, weights),
+    alpha = new Float32Array(w * h),
     ref = luminance(base);
   const delta = new Float32Array(w * h);
   for (let id = 1; id < layers.length; id++) {
-    if (!layers[id].includes(1)) continue;
+    if (!weights[id] || !layers[id].includes(1)) continue;
+    fill(id, alpha);
     const src = read(id),
       diff = luminance(src);
     // Normalized convolution excludes missing samples after translation.
@@ -244,18 +260,19 @@ export function fuse(base, read, layers, weights, w, h, feather) {
         break;
       }
     for (let i = 0; i < diff.length; i++) diff[i] = ((diff[i] - ref[i]) * src[4 * i + 3]) / 255;
-    const mid = blur(diff, w, h, 2),
-      low = blur(diff, w, h, 9);
+    const [mid, low] = filters
+      ? filters.pair(diff, 2, 9, 0)
+      : [blur(diff, w, h, 2), blur(diff, w, h, 9)];
     if (valid) {
-      const near = blur(valid, w, h, 2),
-        far = blur(valid, w, h, 9);
+      const [near, far] = filters
+        ? filters.pair(valid, 2, 9, 2)
+        : [blur(valid, w, h, 2), blur(valid, w, h, 9)];
       for (let i = 0; i < diff.length; i++) {
         mid[i] = near[i] ? (valid[i] * mid[i]) / near[i] : 0;
         low[i] = far[i] ? (valid[i] * low[i]) / far[i] : 0;
       }
     }
-    const fineMask = blur(alphas[id], w, h, Math.ceil(feather / 3));
-    const midMask = blur(alphas[id], w, h, feather);
+    const [fineMask, midMask] = featherMasks(alpha, w, h, feather, filters);
     for (let i = 0; i < diff.length; i++)
       delta[i] += (diff[i] - mid[i]) * fineMask[i] + (mid[i] - low[i]) * midMask[i];
   }

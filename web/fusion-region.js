@@ -36,12 +36,12 @@ export function fusionRegion(layers, weights, w, h, feather, options) {
   return { x, y, width, height };
 }
 
-export function combineRegion(base, read, layers, weights, w, h, feather, options) {
+export function combineRegion(base, read, layers, weights, w, h, feather, options, kernels) {
   const region = fusionRegion(layers, weights, w, h, feather, options);
   if (!region) return base;
   const { x, y, width, height } = region;
   if (width === w && height === h)
-    return combine(base, (i) => read(i, region), layers, weights, w, h, feather, options);
+    return combine(base, (i) => read(i, region), layers, weights, w, h, feather, options, kernels);
   function extract(data, channels) {
     const patch = new data.constructor(width * height * channels);
     const stride = width * channels;
@@ -61,6 +61,7 @@ export function combineRegion(base, read, layers, weights, w, h, feather, option
     height,
     feather,
     options,
+    kernels,
   );
   for (let j = 0; j < height; j++)
     base.set(crop.subarray(j * width * 4, (j + 1) * width * 4), ((y + j) * w + x) * 4);

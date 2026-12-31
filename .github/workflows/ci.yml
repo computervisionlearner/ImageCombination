@@ -22,6 +22,7 @@ jobs:
       - run: go test -c -o ./browser.test
       - run: IC_TEST_BINARY=./browser.test node tests/browser.cjs ./ImageCombination
       - run: node tests/retouch.cjs ./ImageCombination
+      - run: node tests/acceleration.cjs ./ImageCombination
   windows:
     needs: test
     runs-on: windows-latest

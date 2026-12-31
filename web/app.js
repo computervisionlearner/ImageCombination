@@ -1,3 +1,4 @@
+import { sendTask } from './dispatch.js';
 import { openStudio } from './studio.js';
 import { Editor, $, color, tag } from './editor.js';
 import { decorate, foldersFromDrop, samples } from './ui.js';
@@ -63,7 +64,15 @@ function worker(task, options = {}) {
       stop();
       reject(new Error(e.message || '图像处理失败，请使用新版 Chrome 或 Edge'));
     };
-    w.postMessage({ task, images: sources.map((s) => s.image), ...options });
+    sendTask(
+      w,
+      { task, images: sources.map((s) => s.image), ...options },
+      () => w !== currentWorker,
+    ).catch((error) => {
+      if (w !== currentWorker) return;
+      stop();
+      reject(error);
+    });
   });
 }
 

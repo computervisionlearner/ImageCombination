@@ -1,6 +1,7 @@
+import { loadKernels } from './kernels.js';
 import { applyEdit } from './retouch.js';
 import { MaskPalette } from './mask.js';
-import { register, refine, luminance, masks, halo } from './core.js';
+import { register, refine, luminance, paint, halo } from './core.js';
 import { combineRegion } from './fusion-region.js';
 import { fusionPadding } from './harmony.js';
 
@@ -80,6 +81,18 @@ async function compose({
     tile = 768,
     pad = verify ? halo(feather) : fusionPadding(feather, harmony);
   const ctx = surface(tile + 2 * pad, tile + 2 * pad);
+  // Only one tile is live. Reuse binary masks and export buffers after
+  // putImageData has copied them. Keep the original mask scan order.
+  const capacity = Math.min(W, tile + 2 * pad) * Math.min(H, tile + 2 * pad);
+  const layerPool = images.map(() => new Uint8Array(capacity));
+  const pixels = Math.min(W, tile) * Math.min(H, tile);
+  const buffers = editing
+    ? null
+    : { codes: new Uint32Array(pixels), rgba: new Uint8ClampedArray(4 * pixels) };
+  let kernels =
+    !verify && strokes.some((s) => s.id > 0 && !s.erase && weights[s.id])
+      ? await loadKernels()
+      : null;
   let done = 0;
   for (let y = 0; y < H; y += tile)
     for (let x = 0; x < W; x += tile) {
@@ -103,10 +116,11 @@ async function compose({
           ? ctx.getImageData(region.x, region.y, region.width, region.height)
           : ctx.getImageData(0, 0, w, h);
       }
-      const layers = masks(images.length, strokes, overlap, w, h, 1, -left, -top);
+      const layers = layerPool.map((buffer) => buffer.subarray(0, w * h).fill(0));
+      paint(layers, strokes, overlap, w, h, 1, -left, -top);
       const tw = Math.min(tile, W - x),
         th = Math.min(tile, H - y);
-      const rgba = !editing && palette.tile(layers, w, x - left, y - top, tw, th);
+      const rgba = !editing && palette.tile(layers, w, x - left, y - top, tw, th, buffers);
       if (verify) {
         ctx.clearRect(0, 0, tw, th);
         ctx.drawImage(verify, x, y, tw, th, 0, 0, tw, th);
@@ -116,16 +130,27 @@ async function compose({
       }
       mask?.putImageData(new ImageData(rgba, tw, th), x, y);
       const base = read(0);
-      combineRegion(
-        base.data,
-        (i, region) => read(i, region).data,
-        layers,
-        weights,
-        w,
-        h,
-        feather,
-        harmony,
-      );
+      function blend() {
+        combineRegion(
+          base.data,
+          (i, region) => read(i, region).data,
+          layers,
+          weights,
+          w,
+          h,
+          feather,
+          harmony,
+          kernels,
+        );
+      }
+      try {
+        blend();
+      } catch (error) {
+        // The filter passes finish before the first write to the base tile.
+        if (!kernels || !(error instanceof WebAssembly.RuntimeError)) throw error;
+        kernels = null;
+        blend();
+      }
       output.putImageData(
         base,
         left,
@@ -135,20 +160,27 @@ async function compose({
         Math.min(tile, W - x),
         Math.min(tile, H - y),
       );
-      postMessage({ progress: ++done / (Math.ceil(W / tile) * Math.ceil(H / tile)) });
+      postMessage({
+        accelerated: !!kernels?.calls,
+        progress: ++done / (Math.ceil(W / tile) * Math.ceil(H / tile)),
+      });
     }
+  ctx.canvas.width = 1;
   if (verify) return palette.legend;
+  // Release the worker's private bitmap handles before PNG encoding.
+  for (const image of images) image.close();
+  kernels = null;
   if (editing) return output.canvas.transferToImageBitmap();
   for (const [i, edit] of edits.entries()) {
     const failure = applyEdit(output, edit);
     if (failure)
       throw new Error('第 ' + (i + 1) + ' 笔局部修图未生效，请打开局部修图检查。' + failure);
   }
-  return {
-    blob: await output.canvas.convertToBlob(),
-    mask: await mask.canvas.convertToBlob(),
-    legend: palette.legend,
-  };
+  const blob = await output.canvas.convertToBlob();
+  output.canvas.width = 1;
+  const maskBlob = await mask.canvas.convertToBlob();
+  mask.canvas.width = 1;
+  return { blob, mask: maskBlob, legend: palette.legend };
 }
 
 self.onmessage = async ({ data }) => {

@@ -16,8 +16,11 @@ async function main() {
     });
     await page.goto(data.toString().match(/http:\/\/127\.0\.0\.1:\d+\//)[0]);
     await page.evaluate(
-      async ({ W, H, runs }) => {
+      async ({ W, H, runs, only }) => {
         const { preset } = await import('/harmony.js');
+        const { sendTask } = await import('/dispatch.js').catch(() => ({
+          sendTask: async (worker, data) => worker.postMessage(data),
+        }));
         const { samples } = await import('/ui.js');
         const { color } = await import('/editor.js');
         const now = () => performance.now();
@@ -121,19 +124,21 @@ async function main() {
         async function bench(name, strokes, mode, round) {
           const worker = new Worker('/worker.js', { type: 'module' });
           const start = now();
-          let last = start;
+          let last = start,
+            accelerated = false;
           try {
             const result = await new Promise((resolve, reject) => {
               worker.onerror = (e) => reject(Error(e.message));
               worker.onmessage = ({ data }) => {
                 if (data.progress) {
+                  accelerated = !!data.accelerated;
                   last = now();
                   return;
                 }
                 if (data.error) reject(Error(data.error));
                 else resolve(data.result);
               };
-              worker.postMessage({
+              sendTask(worker, {
                 task: name === 'align' ? 'align' : 'compose',
                 images,
                 colors,
@@ -143,10 +148,10 @@ async function main() {
                 weights: [1, 2, 1, 1],
                 feather: 8,
                 harmony: preset(mode),
-              });
+              }).catch(reject);
             });
             const end = now();
-            const data = { name, round, ms: end - start };
+            const data = { name, round, ms: end - start, accelerated };
             if (result.blob)
               Object.assign(data, {
                 tiles: last - start,
@@ -169,7 +174,7 @@ async function main() {
             ['smart', dense, 'smart'],
             ['overlap', overlap, 'smart'],
           ])
-            await bench(...params, i);
+            if (!only || only.split(',').includes(params[0])) await bench(...params, i);
         }
         images.forEach((im) => im.close());
       },
@@ -177,6 +182,7 @@ async function main() {
         W: +process.env.WIDTH || 3840,
         H: +process.env.HEIGHT || 2160,
         runs: +process.env.RUNS || 3,
+        only: process.env.ONLY,
       },
     );
   } finally {

@@ -1,0 +1,5 @@
+{"W":5760,"H":3240,"loadMs":913.8000000119209,"bytes":36337648,"browser":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/152.0.7977.42 Safari/537.36"}
+{"kind":"zoom","frameMedian":16.599999964237213,"frameP95":18.30000001192093}
+{"name":"sparse","round":0,"ms":1665.8999999761581,"accelerated":true,"tiles":1048.5,"png":617.3999999761581,"output":"10b15ba61a39706fe6b2e068fef5444dafe5ca66d5d8332c4fc80716ef2331e6","mask":"377fb64b51f60289617c49141fb003041d9d8db4d2cd9d9c6fb2930cbf1e3b07","legend":{"#74e4c1":[0],"#ffb46b":[1],"#96afff":[2],"#f28bc2":[3]}}
+{"name":"smart","round":0,"ms":10298.699999988079,"accelerated":true,"tiles":9864.800000011921,"png":433.89999997615814,"output":"80ee3797cc187c05eb44aa35719c00ac528dcbfea20345017c5eb36e2aa704e7","mask":"39cb7a93aca68ceac4df8935038e7dbbf70c1bc7bb7ed590bf6794e8662c7f88","legend":{"#74e4c1":[0],"#ffb46b":[1],"#96afff":[2],"#f28bc2":[3]}}
+{"peakMiB": 1618.1, "samples": 113}

@@ -18,8 +18,9 @@ export class MaskPalette {
     return this.entries.push({ ids, rgb, combinations: new Map() }) - 1;
   }
 
-  tile(layers, stride, x, y, width, height) {
-    const codes = new Uint32Array(width * height);
+  tile(layers, stride, x, y, width, height, buffers) {
+    const count = width * height;
+    const codes = buffers ? buffers.codes.subarray(0, count).fill(0) : new Uint32Array(count);
     layers.forEach((layer, id) => {
       for (let j = 0, p = 0; j < height; j++) {
         let k = (j + y) * stride + x;
@@ -37,7 +38,7 @@ export class MaskPalette {
         }
       }
     });
-    const rgba = new Uint8ClampedArray(codes.length * 4);
+    const rgba = buffers ? buffers.rgba.subarray(0, count * 4) : new Uint8ClampedArray(count * 4);
     for (let i = 0; i < codes.length; i++) {
       const rgb = this.entries[codes[i] || 1].rgb;
       rgba[i * 4] = rgb >> 16;

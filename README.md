@@ -6,6 +6,13 @@
 
 ![四个模型的同步对比工作台](docs/workbench.png)
 
+## v0.11.0 大图加速
+
+- Windows 和 macOS 版内置 C++ 编译的 WebAssembly 模块，无需安装运行库。程序在本机处理，支持自动回退至 JavaScript。
+- 小选区只计算必要区域和边界。大范围合成复用图块内存，降低多张大图同时处理的内存峰值。
+- 互斥、加权、经典和智能协调、按组基底、蒙版导入与局部修图的操作方式不变。原有 PNG 和 JSON 项目可继续使用。
+- [查看 4K、8K 实测和输出一致性检查](benchmarks/v0.11.0.md)。
+
 ## 快速开始
 
 1. Windows x64 双击 `ImageCombination.exe`。Intel 或 Apple 芯片的 Mac 运行 `./ImageCombination-macOS-universal`。保持控制台打开，退出时按 Ctrl+C 或关闭控制台。启动器会在默认浏览器打开本机随机端口，建议使用新版桌面 Chrome 或 Edge。若浏览器没有自动打开，复制控制台中的地址访问。
@@ -134,7 +141,7 @@ demos/
 
 - 针对同一构图、轻微平移的超分输出。宽高比相差 1% 及以上时仅支持评选。配准无法修复透视、旋转或局部形变，重复纹理可能导致误匹配，请放大检查。尺寸不同时按 A 尺寸重采样。
 - 输出为浏览器 sRGB 画布生成的 8 位 PNG，保留 A 的透明度，不复制原 EXIF。需要 16 位或 HDR 管线时不适用。
-- 融合计算分块执行，但解码图、Worker 副本和输出画布仍占用内存。一张 8000 × 6000 RGBA 位图约占 183 MiB。大图上限取决于设备和浏览器。
+- 融合计算分块执行，但完整解码图、计算工作区和输出画布仍占用内存。一张 8000 × 6000 RGBA 位图约占 183 MiB。大图上限取决于设备和浏览器。
 - 所有图像处理在本机浏览器内执行。桌面启动器通过本机回环接口读取已选目录中的图片、写入合成 PNG 和蒙版 PNG、JSON。会话不持久化。切换照片或删除来源会清空已有选区和优胜标记，刷新或关闭页面前请确认结果已经保存。
 
 ## 从源码构建
@@ -149,6 +156,8 @@ GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o ImageCombinatio
 # 本机调试前端，或没有 Go 时使用 Python 3
 python3 -m http.server 8080 --bind 127.0.0.1 --directory web
 ```
+
+仓库已包含编译后的 `web/filters.wasm`。修改 C++ 后需重新编译模块，步骤见[贡献指南](CONTRIBUTING.md)。
 
 使用 Python 开发服务器时访问 [本机工作台](http://127.0.0.1:8080/)。直接双击 HTML 文件会受到模块和 Worker 加载限制。
 
@@ -165,6 +174,7 @@ go build -o ImageCombination .
 go test -c -o ./browser.test
 IC_TEST_BINARY=./browser.test node tests/browser.cjs ./ImageCombination
 node tests/retouch.cjs ./ImageCombination
+node tests/acceleration.cjs ./ImageCombination  # 可追加旧版启动器路径作对照
 ```
 
 参阅[贡献指南](CONTRIBUTING.md)和 [GitHub Actions](.github/workflows/ci.yml)。浏览器测试仅使用程序生成的图案及临时目录。
