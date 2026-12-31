@@ -1,3 +1,4 @@
+import { createNavigator } from './navigator.js';
 import { drawOutline, isClosed } from './lasso.js';
 import { masks, paint } from './core.js';
 
@@ -124,6 +125,7 @@ export class Editor {
     this.drag = this.cursor = null;
     this.observer.disconnect();
     const views = [...document.querySelectorAll('#grid canvas')];
+    this.maps = views.map((canvas) => createNavigator(canvas.parentElement));
     if (views.length) this.observer.observe(views[0]);
     views.forEach((canvas, id) => {
       canvas.onwheel = (e) => {
@@ -180,7 +182,12 @@ export class Editor {
       };
       canvas.onpointerup = (e) => {
         const d = this.drag;
-        if (d?.stroke.kind !== 'lasso' || d.pointerId !== e.pointerId) return;
+        if (d?.pointerId !== e.pointerId) return;
+        if (d.stroke.kind !== 'lasso') {
+          this.drag = null;
+          this.refresh();
+          return;
+        }
         this.point(this.pointer(e));
         if (isClosed(d.stroke.points, this.scale)) {
           this.strokes.push(d.stroke);
@@ -190,7 +197,7 @@ export class Editor {
         this.drag = null;
         this.refresh();
       };
-      canvas.onlostpointercapture = (e) => {
+      canvas.onpointercancel = canvas.onlostpointercapture = (e) => {
         if (this.drag?.pointerId !== e.pointerId) return;
         this.drag = null;
         this.refresh();
@@ -220,6 +227,7 @@ export class Editor {
     this.scale = next;
     this.fit = false;
     this.refresh();
+    for (const map of this.maps) map.showZoom(next);
   }
 
   refresh() {
@@ -304,6 +312,7 @@ export class Editor {
     }
     document.querySelectorAll('#grid canvas').forEach((canvas, i) => {
       const { image, offset } = this.sources[this.display[i]];
+      this.maps[i].draw(!!this.drag, image, x, y, W, H, w, h, offset.dx * s, offset.dy * s);
       const pan = this.display[i] !== i || this.space || this.tool === 'move' || this.drag?.pan;
       canvas.style.cursor = pan ? 'grab' : 'crosshair';
       const ratio = window.devicePixelRatio || 1;

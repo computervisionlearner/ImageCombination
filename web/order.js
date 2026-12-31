@@ -38,36 +38,42 @@ export function reorder(sources, from, to, editor) {
 }
 
 let dragging = null;
-export function enableSort(card, index, move) {
-  const row = card.querySelector('.row');
+export function enableSort(column, index, move) {
+  const row = column.querySelector('.row');
   row.draggable = true;
-  row.title += ' · 拖动排序，首位为基底';
   row.ondragstart = (e) => {
-    dragging = index;
+    dragging = { index, column };
     e.dataTransfer.effectAllowed = 'move';
     e.dataTransfer.setData('text/plain', String(index));
-    card.classList.add('moving');
+    column.classList.add('moving');
   };
-  const clear = () => card.classList.remove('dropBefore', 'dropAfter');
+  const clear = () => column.classList.remove('dropBefore', 'dropAfter');
   row.ondragend = () => {
+    dragging?.column.classList.remove('moving');
     dragging = null;
-    card.classList.remove('moving');
     document
       .querySelectorAll('.dropBefore,.dropAfter')
       .forEach((c) => c.classList.remove('dropBefore', 'dropAfter'));
   };
-  card.ondragover = (e) => {
-    if (dragging === null) return;
+  column.ondragover = (e) => {
+    if (!dragging) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'move';
-    if (dragging !== index) card.classList.add(dragging > index ? 'dropBefore' : 'dropAfter');
+    const strip = column.parentElement;
+    const bounds = strip.getBoundingClientRect();
+    if (e.clientX < bounds.left + 22) strip.scrollLeft -= 16;
+    else if (e.clientX > bounds.right - 22) strip.scrollLeft += 16;
+    if (dragging.index !== index)
+      column.classList.add(dragging.index > index ? 'dropBefore' : 'dropAfter');
   };
-  card.ondragleave = clear;
-  card.ondrop = (e) => {
-    if (dragging === null) return;
+  column.ondragleave = (e) => {
+    if (!column.contains(e.relatedTarget)) clear();
+  };
+  column.ondrop = (e) => {
+    if (!dragging) return;
     e.stopPropagation();
     e.preventDefault();
-    const from = dragging;
+    const from = dragging.index;
     row.ondragend();
     if (from !== index) move(from, index);
   };

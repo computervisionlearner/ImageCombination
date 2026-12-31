@@ -18,6 +18,10 @@ func TestWindowsPaths(t *testing.T) {
 		{`Z:\数据\base`, "base", `Z:\数据\combine`},
 		{`Z:\`, "Z:", `Z:\combine`},
 	} {
+		got, err := rootPath("\"" + tc.path + "\"")
+		if err != nil || got != filepath.Clean(tc.path) {
+			t.Errorf("pasted %q: %q %v", tc.path, got, err)
+		}
 		d := describeFolder(tc.path, "source")
 		if d.Name != tc.name || d.Output != tc.output {
 			t.Errorf("%q: got %q %q", tc.path, d.Name, d.Output)

@@ -26,9 +26,10 @@ export function describeProject(
           overlap,
           feather,
           align,
-          sources: sources.map(({ name, files, index, weight, offset, image }, i) => ({
+          sources: sources.map(({ name, treePath, files, index, weight, offset, image }, i) => ({
             id: tag(i),
             folder: name,
+            treePath,
             path: files[index].path,
             bytes: files[index].file.size,
             width: image.width,
@@ -110,11 +111,13 @@ export async function readProject(files, sources, worker) {
   try {
     const available = new Set(sources);
     for (const record of p.sources) {
-      const matches = [...available].filter(
+      let matches = [...available].filter(
         (s) =>
           s.name === record.folder &&
           s.files.some((f) => f.path === record.path && f.file.size === record.bytes),
       );
+      if (matches.length > 1 && record.treePath)
+        matches = matches.filter((s) => s.treePath === record.treePath);
       if (matches.length !== 1) throw new Error('图片缺失、已变化或同名冲突：' + record.path);
       const source = matches[0];
       available.delete(source);

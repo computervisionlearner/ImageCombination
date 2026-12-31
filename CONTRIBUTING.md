@@ -13,3 +13,9 @@
 ## Windows 网络目录测试
 
 在 Windows 运行 `go test ./...` 会检查 UNC 共享及盘符的路径处理。若要实际验证网络读写，可在 PowerShell 中将 `$env:IC_TEST_SHARE` 指向已获授权的可写测试共享或映射目录，再运行 `go test -run TestWindowsShare -count=1 -v`。该用例在目标中创建专用临时子目录，测试索引、读取和默认路径写入，并清理本次临时文件。另需在 EXE 中手动检查目录选择、中文路径与网络中断时的保存提示。
+
+## GitHub 发布附件
+
+版本标签沿用 `vX.Y.Z`。手动上传的每个附件都带版本号和发布日期，日期格式为 `YYYY-MM-DD`，例如 `ImageCombination-v0.10.0-2026-12-31-Windows-x64.exe`。GitHub 自动生成的源码链接沿用标签名称。
+
+将同一版本的 `ImageCombination.exe`、带执行权限的 `ImageCombination-macOS-universal`、`LICENSE` 与 `RELEASE.md` 放入 `dist/vX.Y.Z/`，确认 package.json 版本号与本地标签一致。用 Python 3.9 或更高版本运行 `python3 scripts/package_release.py`，默认采用本地日期，也可指定 `--date YYYY-MM-DD`。脚本从标签提取源码，生成 Windows 可执行文件、macOS 通用压缩包、含源码的双平台压缩包及 SHA-256 校验文件。上传前核对生成目录与发布标签，在发布草稿中核验四个附件后再公开。

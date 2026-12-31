@@ -11,7 +11,7 @@ import (
 )
 
 func pickDirectory(ctx context.Context, mode string) (string, error) {
-	titles := map[string]string{"source": "Select model image folder", "output": "Select PNG output folder", "parent": "Select the parent folder of A (combine will be created here)"}
+	titles := map[string]string{"tree": "Choose root folder", "source": "Select model image folder", "output": "Select PNG output folder", "parent": "Select the parent folder of A (combine will be created here)"}
 	title := titles[mode]
 	var cmd *exec.Cmd
 	if runtime.GOOS != "darwin" {

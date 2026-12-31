@@ -18,12 +18,13 @@ import (
 	"sync"
 )
 
-// Only the OS picker supplies paths. The editor receives opaque directory IDs
-// and can request images by index, never by a client-supplied filesystem path.
+// Browsing a root and adding a comparison source are separate operations.
+// Image reads use indexed files, saves only use a source or picker destination.
 type localFiles struct {
-	host string
-	pick func(context.Context, string) (string, error)
-	dirs sync.Map
+	host  string
+	pick  func(context.Context, string) (string, error)
+	dirs  sync.Map
+	roots sync.Map
 }
 
 type fileEntry struct {
@@ -125,6 +126,10 @@ func (l *localFiles) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	q := r.URL.Query()
 	w.Header().Set("Content-Type", "application/json")
+	if r.URL.Path == "/local/tree" {
+		l.tree(w, r)
+		return
+	}
 	if r.URL.Path == "/local/pick" {
 		mode := q.Get("mode")
 		if mode != "source" && mode != "output" && mode != "parent" {

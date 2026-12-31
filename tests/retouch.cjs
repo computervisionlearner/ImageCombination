@@ -76,7 +76,10 @@ async function main() {
       await page.mouse.move(...screen(x0, y0));
       await page.mouse.down();
       await page.mouse.move(...screen(x1, y1), { steps: 12 });
+      const overview = page.locator('#lineStage .navigationMap');
+      await overview.waitFor({ state: 'visible' });
       await page.mouse.up();
+      await overview.waitFor({ state: 'hidden' });
       await page.mouse.move(10, 10);
       await ready();
     };

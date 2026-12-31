@@ -20,11 +20,11 @@
       <div class="spacer"></div>
       <button
         id="sidebarToggle"
-        title="显示或收起图像来源与设置"
+        title="显示或收起目录树与设置"
         aria-controls="sidebar"
         data-icon="layers"
       >
-        来源设置
+        目录设置
       </button>
       <button
         id="libraryToggle"
@@ -49,19 +49,28 @@
     <main>
       <aside id="sidebar">
         <div class="sectionHead">
-          <b>图像来源 <small id="count">0</small></b
-          ><button
-            class="link"
-            id="add"
-            title="选择本地或网络目录，Windows 支持 UNC 路径和映射盘"
-            data-icon="plus"
-          >
-            添加文件夹
+          <b>目录浏览</b>
+          <button id="chooseRoot" class="link" data-icon="folder" title="选择根目录">
+            选择根目录
           </button>
         </div>
+        <form id="rootForm">
+          <input
+            id="rootPath"
+            aria-label="根目录路径"
+            placeholder="粘贴根目录路径"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <button type="submit" title="打开或刷新根目录" aria-label="打开或刷新根目录">→</button>
+        </form>
+        <input id="rootFiles" type="file" webkitdirectory multiple hidden />
         <input type="file" webkitdirectory multiple id="folder" hidden />
-        <div class="sortHint">拖动标题排序 · 每组单独记住基底</div>
-        <div id="sources"></div>
+        <p id="treeHint">右键子目录或点击 ＋ 加入对比</p>
+        <div id="tree" aria-label="根目录与子目录"></div>
+        <button id="add" data-icon="plus" title="跳过目录浏览，直接添加本地或网络文件夹">
+          直接添加文件夹
+        </button>
         <input id="maskFiles" type="file" multiple accept=".png,.json" hidden />
         <div class="row imports">
           <button
@@ -87,10 +96,7 @@
           <label title="默认保留同尺寸图片的原始坐标。仅当来源存在平移时开启。"
             >自动配准<input type="checkbox" id="align"
           /></label>
-          <label class="baseChoice"
-            >本组基底<select id="baseSource" title="将选中来源移到首位，设为 A 图"></select
-          ></label>
-          <div class="ref" data-icon="layers">颜色与空白区域始终取自本组 A 图</div>
+          <div class="ref" data-icon="layers">中栏首列为 A 图 · 拖动列头换基底</div>
           <div class="modeChoice">
             <label
               >融合协调<select id="harmonyMode">
@@ -131,13 +137,16 @@
         id="sidebarGrip"
         class="grip"
         role="separator"
-        aria-label="调整来源栏宽度"
+        aria-label="调整目录栏宽度"
         aria-orientation="vertical"
         aria-controls="sidebar"
         tabindex="0"
-        title="拖动调整来源栏宽度，双击恢复默认"
+        title="拖动调整目录栏宽度，双击恢复默认"
       ></div>
-      <div id="library" hidden><div id="photos"></div></div>
+      <div id="library" hidden>
+        <div id="columnBar"><b>对比</b><small id="count">0</small><span>拖动列头排序</span></div>
+        <div id="photos"></div>
+      </div>
       <div
         id="libraryGrip"
         class="grip"
@@ -217,7 +226,7 @@
             </g>
           </svg>
           <h1>对比多张超分图像</h1>
-          <p>逐个添加模型输出文件夹，或将多个文件夹拖到这里</p>
+          <p>从左侧目录树加入对比，或将多个文件夹拖到这里</p>
           <button class="primary" id="start" data-icon="folder">添加文件夹</button>
           <button class="link" id="demo">试用示例图组 →</button>
         </div>
@@ -228,6 +237,7 @@
         </footer>
       </article>
     </main>
+    <div id="treeMenu" hidden><button id="compareFolder">Add to Compare · 加入对比</button></div>
     <div id="toast" hidden></div>
     <dialog id="result">
       <div class="sectionHead">

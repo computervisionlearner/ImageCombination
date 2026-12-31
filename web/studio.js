@@ -1,3 +1,4 @@
+import { createNavigator } from './navigator.js';
 import { $ } from './editor.js';
 import { controls, defaults, mappedEdit } from './retouch.js';
 import { drawOutline, isClosed } from './lasso.js';
@@ -16,6 +17,7 @@ export function openStudio(source, existing) {
   const canvas = document.createElement('canvas');
   canvas.setAttribute('aria-label', '原尺寸局部修图画布');
   stage.replaceChildren(canvas);
+  const map = createNavigator(stage);
   const ctx = canvas.getContext('2d');
   const { width: W, height: H } = source;
   const edits = structuredClone(existing),
@@ -255,7 +257,9 @@ export function openStudio(source, existing) {
         y = h / 2 - cy * zoom;
       ctx.imageSmoothingEnabled = zoom < 2;
       ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(compare || !preview ? source : preview, x, y, W * zoom, H * zoom);
+      const displayed = compare || !preview ? source : preview;
+      ctx.drawImage(displayed, x, y, W * zoom, H * zoom);
+      map.draw(!!drag, displayed, x, y, W * zoom, H * zoom, w, h);
       $('lineZoom').textContent = +(zoom * 100).toFixed(1) + '%';
       canvas.style.cursor = space || drag?.pan ? 'grab' : 'crosshair';
       if (compare) return;
@@ -307,6 +311,7 @@ export function openStudio(source, existing) {
     cx += (px - stage.clientWidth / 2) * (1 / zoom - 1 / v);
     cy += (py - stage.clientHeight / 2) * (1 / zoom - 1 / v);
     zoom = v;
+    map.showZoom(v);
     fit = false;
     draw();
   }
@@ -392,7 +397,7 @@ export function openStudio(source, existing) {
     select(edits.length - 1);
     render();
   };
-  canvas.onlostpointercapture = () => {
+  canvas.onpointercancel = canvas.onlostpointercapture = () => {
     drag = null;
     draw();
   };

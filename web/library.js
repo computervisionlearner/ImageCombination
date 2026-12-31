@@ -1,3 +1,4 @@
+import { enableSort } from './order.js';
 import { $, tag, color } from './editor.js';
 import { setupPanels } from './panels.js';
 import { readBlob } from './storage.js';
@@ -51,7 +52,7 @@ const observer = new IntersectionObserver(
   { root: $('photos'), rootMargin: '60px' },
 );
 
-export function setupLibrary(sources, change, editor) {
+export function setupLibrary(sources, change, editor, move, remove) {
   const photos = $('photos');
   const panels = setupPanels();
   function showSelection(list, row) {
@@ -71,10 +72,28 @@ export function setupLibrary(sources, change, editor) {
   function createColumn(source) {
     const column = document.createElement('div');
     column.className = 'photoColumn';
-    column.innerHTML =
-      '<div class="columnTitle"><div class="row"><span class="tag"></span><b class="name"></b></div><span class="position"></span></div><div class="photoList"></div>';
+    column.innerHTML = `
+      <div class="columnTitle">
+        <div class="row"><span class="tag"></span><b class="name"></b><button class="removeSource" title="移除来源" aria-label="移除来源">×</button></div>
+        <div class="columnInfo"><span class="position"></span><button class="setBase"></button></div>
+        <select aria-label="选择图片"></select>
+        <label class="columnWeight">权重<input type="number" min="0" max="1000" step="0.1" aria-label="融合权重"></label>
+      </div><div class="photoList"></div>`;
     const name = column.querySelector('.name');
-    name.textContent = name.title = source.name;
+    name.textContent = source.name;
+    name.title = source.treePath || source.name;
+    column.querySelector('.row').title = name.title + ' · 拖动列头排序，首列为基底';
+    column.querySelector('.removeSource').onclick = () => remove(source);
+    column.querySelector('.setBase').onclick = () => move(sources.indexOf(source), 0);
+    const weight = column.querySelector('input');
+    weight.onchange = () =>
+      (weight.value = source.weight = Math.max(0, Math.min(1000, +weight.value)));
+    const select = column.querySelector('select');
+    select.onchange = () => {
+      const next = select.selectedIndex;
+      select.selectedIndex = source.index;
+      change([[source, next]]);
+    };
     const list = column.querySelector('.photoList');
     const rows = document.createDocumentFragment();
     source.files.forEach((entry, j) => {
@@ -84,6 +103,7 @@ export function setupLibrary(sources, change, editor) {
       row.innerHTML = '<img alt=""><span></span>';
       row.title = entry.path;
       row.querySelector('span').textContent = entry.path.slice(entry.path.indexOf('/') + 1);
+      select.add(new Option(row.querySelector('span').textContent, j));
       row.onclick = () => change([[source, j]]);
       rows.append(row);
       observer.observe(row);
@@ -107,18 +127,20 @@ export function setupLibrary(sources, change, editor) {
       columns.delete(s);
       column.remove();
     }
-    const cards = document.querySelectorAll('.source');
     sources.forEach((s, i) => {
-      cards[i].classList.toggle('current', s === active);
-      cards[i].querySelector('.row').onclick = (e) => {
-        if (!e.target.closest('button')) update(s, true);
-      };
       if (!columns.has(s)) columns.set(s, createColumn(s));
       const column = columns.get(s);
       if (photos.children[i] !== column) photos.insertBefore(column, photos.children[i]);
+      enableSort(column, i, move);
+      const base = column.querySelector('.setBase');
+      base.textContent = i === 0 ? '基底' : '设为基底';
+      base.disabled = i === 0;
+      column.querySelector('select').selectedIndex = s.index;
+      column.querySelector('.columnWeight').hidden = !editor.overlap;
+      column.querySelector('input').value = s.weight;
       column.style.setProperty('--color', color(i));
       column.querySelector('.tag').textContent = tag(i);
-      column.querySelector('.position').textContent = s.index + 1 + ' / ' + s.files.length;
+      column.querySelector('.position').textContent = s.index + 1 + '/' + s.files.length;
       const list = column.querySelector('.photoList');
       const row = list.children[s.index];
       if (!row.classList.contains('active') || (s === active && reveal)) {
@@ -153,5 +175,5 @@ export function setupLibrary(sources, change, editor) {
       step(e.key === 'ArrowLeft' ? -1 : 1);
     }
   });
-  return (source) => update(source, !!source && !$('library').hidden);
+  return (source, force = false) => update(source, force || (!!source && !$('library').hidden));
 }

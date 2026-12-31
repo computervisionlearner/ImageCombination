@@ -96,7 +96,7 @@ async function main() {
       const el = document.querySelector('#photos');
       return el.scrollWidth > el.clientWidth;
     });
-    await page.locator('.source .row').last().click();
+    await page.locator('.columnTitle .row').last().click();
     await page.waitForFunction(() => document.querySelector('#photos').scrollLeft > 0);
     await page.setViewportSize({ width: 1440, height: 930 });
     await page.waitForFunction(() => {
@@ -150,6 +150,10 @@ async function main() {
     await page.mouse.wheel(0, -120);
     await page.waitForFunction((z) => document.querySelector('#zoom').textContent !== z, initial);
     const zoom = await page.locator('#zoom').textContent();
+    assert.deepEqual(
+      await page.locator('.zoomReadout:visible').allTextContents(),
+      Array(4).fill(zoom),
+    );
     const swap = page.locator('.compare').first().locator('button').first();
     const sameImage = () =>
       page.evaluate(() => {
@@ -174,7 +178,17 @@ async function main() {
     await page.mouse.move(x, y);
     await page.mouse.down();
     await page.mouse.move(x + 80, y + 60, { steps: 8 });
+    await page.waitForFunction(
+      () => document.querySelectorAll('.navigationMap:not([hidden])').length === 4,
+    );
+    const viewport = await page
+      .locator('.viewportRect')
+      .first()
+      .evaluate((el) => [parseFloat(el.style.width), parseFloat(el.style.height)]);
+    assert.ok(Math.abs(Math.min(...viewport) - 100 * Math.exp(-0.15)) < 0.1);
+    if (process.env.MAP_PREVIEW) await page.screenshot({ path: process.env.MAP_PREVIEW });
     await page.mouse.up();
+    await page.locator('.navigationMap:visible').first().waitFor({ state: 'hidden' });
     await swap.focus();
     await page.keyboard.down('Space');
     assert.equal(await swap.getAttribute('aria-pressed'), 'true');
@@ -187,7 +201,7 @@ async function main() {
     await click('undo');
     await click('redo');
     await click('overlap');
-    await page.locator('.source input').nth(1).fill('3');
+    await page.locator('.columnTitle input').nth(1).fill('3');
     await click('brush');
     await canvases.nth(2).click();
     await click('compose');
@@ -297,7 +311,7 @@ async function main() {
     assert.equal(await page.inputValue('#harmonyMode'), 'natural');
     assert.equal(await page.inputValue('#sharpness'), '57');
     assert.equal(await page.isChecked('#ringing'), false);
-    assert.equal(await page.locator('.source input').nth(1).inputValue(), '3');
+    assert.equal(await page.locator('.columnTitle input').nth(1).inputValue(), '3');
     await click('compose');
     await idle();
     assert.deepEqual(await download('save'), png);
@@ -434,9 +448,9 @@ async function main() {
       await idle();
     }
     const indices = () =>
-      page.locator('.source select').evaluateAll((s) => s.map((e) => e.selectedIndex));
-    await page.locator('.source .row').nth(1).click();
-    await columns.nth(1).locator('button').nth(1).click();
+      page.locator('.columnTitle select').evaluateAll((s) => s.map((e) => e.selectedIndex));
+    await page.locator('.columnTitle .row').nth(1).click();
+    await columns.nth(1).locator('.photoList button').nth(1).click();
     await idle();
     assert.deepEqual(await indices(), [0, 1]);
     await page.keyboard.press('ArrowRight');
@@ -445,9 +459,9 @@ async function main() {
     await page.keyboard.press('ArrowLeft');
     await idle();
     assert.deepEqual(await indices(), [0, 1]);
-    await page.locator('.source select').nth(1).selectOption('0');
+    await page.locator('.columnTitle select').nth(1).selectOption('0');
     await idle();
-    await page.locator('.source select').nth(1).selectOption('1');
+    await page.locator('.columnTitle select').nth(1).selectOption('1');
     await idle();
     await page.locator('.pane [data-icon=star]').nth(1).click();
     await swap.focus();
@@ -463,11 +477,18 @@ async function main() {
     assert.equal(json.winner.path, 'modelB/two.png');
     assert.equal(json.winner.id, 'B');
     page.on('dialog', (dialog) => dialog.accept());
-    await page.locator('.source button').first().click();
+    await page.locator('.columnTitle .removeSource').first().click();
     await idle();
     assert.equal(await canvases.count(), 1);
     assert.equal(await columns.count(), 1);
     assert.equal(await columns.first().locator('.tag').textContent(), 'A');
+    await page.reload();
+    assert.equal(await page.locator('#rootForm').isVisible(), false);
+    await page.setInputFiles('#rootFiles', tmp);
+    await page.locator('.folderRow').filter({ hasText: 'modelA' }).locator('.treeAdd').click();
+    await idle();
+    assert.deepEqual(await indices(), [0]);
+    assert.equal(await columns.first().locator('.photoList button').count(), 2);
     if (process.env.IC_TEST_BINARY) {
       native = spawn(process.env.IC_TEST_BINARY, ['-test.run=^TestBrowserLauncher$'], {
         env: { ...process.env, IC_TEST_DIR: tmp },
@@ -484,13 +505,13 @@ async function main() {
       await idle();
       assert.deepEqual(await indices(), [1, 1]);
       const dragSource = async (from, to) => {
-        const rows = page.locator('.source .row');
+        const rows = page.locator('.columnTitle .row');
         await rows.nth(from).dragTo(rows.nth(to));
         await idle();
       };
       const checkOrder = async (name) => {
         assert.equal(await columns.first().locator('.name').textContent(), name);
-        assert.ok((await page.locator('.source .name').first().textContent()).startsWith(name));
+        assert.equal(await columns.first().locator('.setBase').textContent(), '基底');
         assert.ok((await page.locator('.pane .name').first().textContent()).startsWith(name));
       };
       await canvases.first().click();
@@ -597,7 +618,7 @@ async function main() {
         if (group === 2) {
           await click('next');
           await idle();
-          await page.selectOption('#baseSource', '1');
+          await columns.nth(1).locator('.setBase').click();
           await idle();
         }
         await checkOrder('sr' + group);
@@ -632,6 +653,105 @@ async function main() {
       assert.deepEqual(await download('save'), firstGroup[0]);
       assert.deepEqual(await history(), firstGroup);
       await click('close');
+      await page.reload();
+      const rootDir = path.join(tmp, '超分测试');
+      const charts = await page.evaluate(async () => {
+        const { samples } = await import('/ui.js');
+        return Promise.all(
+          (await samples()).map(async (s) => {
+            const reader = new FileReader();
+            return new Promise((resolve) => {
+              reader.onload = () => resolve(reader.result.split(',')[1]);
+              reader.readAsDataURL(s.files[0].file);
+            });
+          }),
+        );
+      });
+      for (const [i, name] of ['模型一', '模型二', '模型三', '模型四'].entries()) {
+        const target = path.join(rootDir, '候选', name);
+        await fs.mkdir(target, { recursive: true });
+        await fs.writeFile(path.join(target, 'one.png'), Buffer.from(charts[i], 'base64'));
+        await fs.writeFile(path.join(target, 'two.png'), png);
+      }
+      for (let i = 0; i < 12; i++) await fs.mkdir(path.join(rootDir, '0' + i));
+      const openRoot = async (dir) => {
+        await page.fill('#rootPath', '"' + dir + '"');
+        await page.press('#rootPath', 'Enter');
+        await idle();
+      };
+      await openRoot(rootDir);
+      const rowFor = (name) => page.locator('.folderRow').filter({ hasText: name });
+      assert.equal(await rowFor('模型一').count(), 0);
+      await rowFor('候选').locator('.treeToggle').click();
+      await rowFor('模型一').click({ button: 'right' });
+      assert.ok(
+        await page.locator('#tree').evaluate((el) => {
+          el.dispatchEvent(new Event('scroll'));
+          return el.scrollTop > 0;
+        }),
+      );
+      assert.match(await page.textContent('#compareFolder'), /Add to Compare/);
+      await click('compareFolder');
+      await idle();
+      await click('libraryToggle');
+      for (const name of ['模型二', '模型三', '模型四']) {
+        await rowFor(name).locator('.treeAdd').click();
+        await idle();
+      }
+      assert.equal(await columns.count(), 4);
+      assert.ok(await page.isVisible('#library'));
+      await rowFor('模型二').locator('.treeAdd').click();
+      assert.equal(await columns.count(), 4);
+      await click('overlap');
+      await columns.nth(1).locator('input').fill('2.5');
+      await columns.nth(1).locator('input').blur();
+      await dragSource(1, 0);
+      await checkOrder('模型二');
+      assert.equal(await columns.first().locator('input').inputValue(), '2.5');
+      assert.equal(await rowFor('模型二').locator('.treeAdd').textContent(), 'A');
+      await columns.nth(2).locator('.photoList button').last().click();
+      await idle();
+      assert.match(await page.locator('.pane .name').nth(2).textContent(), /two.png/);
+      await click('move');
+      const bounds = await canvases.first().boundingBox();
+      await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+      for (let i = 0; i < 7; i++) await page.mouse.wheel(0, -120);
+      await page.mouse.down();
+      const box = page.locator('.viewportRect').first();
+      await box.waitFor({ state: 'visible' });
+      const startX = (await box.boundingBox()).x;
+      await page.mouse.move(bounds.x + bounds.width / 2 + 65, bounds.y + bounds.height / 2, {
+        steps: 4,
+      });
+      await page.waitForFunction(
+        (x) => document.querySelector('.viewportRect').getBoundingClientRect().x < x,
+        startX,
+      );
+      if (process.env.TREE_PREVIEW) await page.screenshot({ path: process.env.TREE_PREVIEW });
+      await page.mouse.up();
+      await box.waitFor({ state: 'hidden' });
+      await click('compose');
+      await idle();
+      const treeRecord = await download('saveRecord');
+      assert.equal(JSON.parse(treeRecord).sources[0].treePath, '候选/模型一');
+      assert.ok(!treeRecord.toString().includes(tmp));
+      assert.deepEqual(
+        await fs.readFile(path.join(rootDir, '候选', 'combine', 'one.png')),
+        await download('save'),
+      );
+      await click('close');
+      await openRoot(path.join(rootDir, '候选'));
+      await rowFor('模型一').locator('.treeAdd').click();
+      assert.equal(await columns.count(), 4);
+      await openRoot(tmp);
+      assert.equal(await columns.count(), 4);
+      await openRoot(rootDir);
+      await rowFor('候选').locator('.treeToggle').click();
+      await rowFor('模型一').waitFor();
+      await columns.first().locator('.removeSource').click();
+      await idle();
+      assert.equal(await columns.count(), 3);
+      assert.equal(await rowFor('模型一').locator('.treeAdd').textContent(), '+');
     }
     assert.deepEqual(errors, []);
     console.log('Browser test passed');

@@ -67,7 +67,7 @@ func pickDirectory(ctx context.Context, mode string) (string, error) {
 	if int32(hr) < 0 {
 		return "", shellError("SetOptions", hr)
 	}
-	title := map[string]string{"source": "选择图像文件夹", "output": "选择 PNG 保存目录", "parent": "选择 A 所在的上一级目录"}[mode]
+	title := map[string]string{"tree": "选择根目录", "source": "选择图像文件夹", "output": "选择 PNG 保存目录", "parent": "选择 A 所在的上一级目录"}[mode]
 	text, err := syscall.UTF16PtrFromString(title + `  ·  可在地址栏输入 \\服务器\共享名 或 Z:\`)
 	if err != nil {
 		return "", err

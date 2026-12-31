@@ -4,8 +4,9 @@ import { decorate, foldersFromDrop, samples } from './ui.js';
 
 import { desktop, chooseSource, setupOutput, readBlob } from './storage.js';
 import { describeProject, readProject } from './project.js';
-import { groupOrders, reorder, enableSort } from './order.js';
+import { groupOrders, reorder } from './order.js';
 import { harmonyPanel } from './harmony-panel.js';
+import { setupTree } from './tree.js';
 import { setupLibrary } from './library.js';
 import { addComparison, setupPreview, releaseComparison } from './comparison.js';
 
@@ -17,7 +18,8 @@ const harmony = harmonyPanel();
 let serial = 0;
 const saveOutput = setupOutput(sources);
 const preview = setupPreview(sources);
-const library = setupLibrary(sources, changeImages, editor);
+const library = setupLibrary(sources, changeImages, editor, moveSource, removeSource);
+const refreshTree = setupTree(sources, run, add, library, notify);
 let edits = [];
 let winner = null,
   overlap = false,
@@ -116,7 +118,13 @@ function allowReset() {
 
 function changeImages(requested) {
   const changes = requested.filter(([s, index]) => index !== s.index);
-  if (!changes.length || !allowReset()) return;
+  const revealPane = () => {
+    if (requested.length !== 1) return;
+    const index = sources.indexOf(requested[0][0]);
+    $('grid').children[index]?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  };
+  if (!changes.length) return revealPane();
+  if (!allowReset()) return;
   run('正在切换图片…', async () => {
     // Commit only after every selected file has decoded successfully.
     const staged = [];
@@ -139,8 +147,9 @@ function changeImages(requested) {
     edits = [];
     editor.reset();
     orders.restore();
-    if (requested.length === 1) library(changes[0][0]);
     await align();
+    if (requested.length === 1) library(changes[0][0]);
+    revealPane();
   });
 }
 
@@ -180,6 +189,8 @@ async function add(groups) {
     sources.push({
       serial: serial++,
       name: group.name,
+      treeKey: group.treeKey,
+      treePath: group.treePath,
       destination: group.destination,
       demo: group.demo,
       files,
@@ -237,13 +248,22 @@ function moveSource(from, to) {
     orders.remember();
     if (from === 0 || to === 0) await align();
     else render();
+    library(sources[to]);
   });
 }
 
-$('baseSource').onchange = () => {
-  const from = $('baseSource').selectedIndex;
-  if (from > 0) moveSource(from, 0);
-};
+function removeSource(s) {
+  if (!allowReset()) return;
+  run('正在更新…', async () => {
+    winner = null;
+    edits = [];
+    editor.reset();
+    sources.splice(sources.indexOf(s), 1);
+    orders.remember();
+    s.image.close();
+    await align();
+  });
+}
 
 $('importMask').onclick = () => {
   if (!sources.length) return notify('请先添加合成时使用的原始文件夹');
@@ -284,14 +304,8 @@ function importMask(files) {
 function render() {
   releaseComparison();
   const grid = $('grid'),
-    list = $('sources'),
     n = sources.length;
   grid.replaceChildren();
-  list.replaceChildren();
-  const baseChoice = $('baseSource');
-  baseChoice.replaceChildren(...sources.map((s, i) => new Option(tag(i) + ' · ' + s.name, i)));
-  baseChoice.disabled = n < 2;
-  if (!n) baseChoice.add(new Option('等待导入'));
   $('count').textContent = n;
   $('empty').hidden = !!n;
   $('exclusive').classList.toggle('active', !overlap);
@@ -333,50 +347,9 @@ function render() {
             : '已配准');
   else $('status').textContent = '等待导入';
   sources.forEach((s, i) => {
-    const card = document.createElement('div'),
-      pane = document.createElement('div');
-    card.className = 'source';
+    const pane = document.createElement('div');
     pane.className = 'pane' + (winner === s ? ' won' : '');
     const badge = '<span class="tag" style="--color:' + color(i) + '">' + tag(i) + '</span>';
-    card.innerHTML =
-      '<div class="row">' +
-      badge +
-      '<span class="name"></span>' +
-      (i === 0 ? '<small>基底</small>' : '') +
-      '<button title="移除来源" data-icon="close"></button></div><select aria-label="选择图片"></select>';
-    card.querySelector('.name').textContent = s.name + ' · ' + s.files.length + ' 张';
-    card.querySelector('.row').title = '浏览 ' + s.name + ' 中的图片';
-    enableSort(card, i, moveSource);
-    const select = card.querySelector('select');
-    s.files.forEach(({ path }, j) => select.add(new Option(path.slice(path.indexOf('/') + 1), j)));
-    select.selectedIndex = s.index;
-    select.onchange = () => {
-      const next = select.selectedIndex;
-      select.selectedIndex = s.index;
-      changeImages([[s, next]]);
-    };
-    card.querySelector('button').onclick = () => {
-      if (!allowReset()) return;
-      run('正在更新…', async () => {
-        winner = null;
-        edits = [];
-        editor.reset();
-        sources.splice(i, 1);
-        orders.remember();
-        render();
-        s.image.close();
-        await align();
-      });
-    };
-    if (overlap) {
-      const label = document.createElement('label');
-      label.innerHTML = '融合权重<input type="number" min="0" max="1000" step="0.1">';
-      const weight = label.querySelector('input');
-      weight.value = s.weight;
-      weight.onchange = () =>
-        (weight.value = s.weight = Math.max(0, Math.min(1000, +weight.value)));
-      card.append(label);
-    }
     pane.innerHTML =
       '<div class="paneHead">' +
       badge +
@@ -395,12 +368,11 @@ function render() {
     };
     addComparison(pane, i, sources, editor);
     decorate(pane);
-    decorate(card);
-    list.append(card);
     grid.append(pane);
   });
-  library();
   editor.attach([...sources], overlap);
+  library();
+  refreshTree();
 }
 
 $('exclusive').onclick = () => {
@@ -425,9 +397,10 @@ $('feather').oninput = () => ($('soft').value = $('feather').value + ' px');
 $('feather').oninput();
 
 $('vote').onclick = () => {
-  const candidates = sources.map(({ name, files, index, image }, i) => ({
+  const candidates = sources.map(({ name, treePath, files, index, image }, i) => ({
     id: tag(i),
     folder: name,
+    treePath,
     path: files[index].path,
     width: image.width,
     height: image.height,

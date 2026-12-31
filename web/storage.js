@@ -18,6 +18,15 @@ async function pick(mode) {
 
 export async function chooseSource() {
   const dir = await pick('source');
+  return sourceGroup(dir);
+}
+
+export async function browseTree(mode, id = '', path = '') {
+  const result = await (await local('tree', { mode, id }, path)).json();
+  return mode === 'source' ? sourceGroup(result) : result;
+}
+
+function sourceGroup(dir) {
   if (!dir) return null;
   return {
     name: dir.name,
