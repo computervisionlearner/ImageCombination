@@ -1,7 +1,8 @@
 import { applyEdit } from './retouch.js';
 import { MaskPalette } from './mask.js';
 import { register, refine, luminance, masks, halo } from './core.js';
-import { combine, fusionPadding } from './harmony.js';
+import { combineRegion } from './fusion-region.js';
+import { fusionPadding } from './harmony.js';
 
 function surface(w, h) {
   const ctx = new OffscreenCanvas(w, h).getContext('2d', {
@@ -86,7 +87,7 @@ async function compose({
         top = Math.max(0, y - pad);
       const w = Math.min(W, x + tile + pad) - left,
         h = Math.min(H, y + tile + pad) - top;
-      function read(i) {
+      function read(i, region) {
         const { dx, dy } = offsets[i];
         ctx.clearRect(0, 0, w, h);
         const image = images[i];
@@ -98,7 +99,9 @@ async function compose({
           ctx.imageSmoothingEnabled = true;
           ctx.drawImage(image, -left - dx, -top - dy, W, H);
         }
-        return ctx.getImageData(0, 0, w, h);
+        return region
+          ? ctx.getImageData(region.x, region.y, region.width, region.height)
+          : ctx.getImageData(0, 0, w, h);
       }
       const layers = masks(images.length, strokes, overlap, w, h, 1, -left, -top);
       const tw = Math.min(tile, W - x),
@@ -113,8 +116,16 @@ async function compose({
       }
       mask?.putImageData(new ImageData(rgba, tw, th), x, y);
       const base = read(0);
-      if (layers.some((layer, i) => i > 0 && layer.includes(1)))
-        combine(base.data, (i) => read(i).data, layers, weights, w, h, feather, harmony);
+      combineRegion(
+        base.data,
+        (i, region) => read(i, region).data,
+        layers,
+        weights,
+        w,
+        h,
+        feather,
+        harmony,
+      );
       output.putImageData(
         base,
         left,

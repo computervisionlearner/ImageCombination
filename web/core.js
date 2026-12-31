@@ -166,9 +166,15 @@ export function normalize(layers, weights) {
   layers.forEach((layer, id) => {
     for (let i = 0; i < sum.length; i++) sum[i] += layer[i] * weights[id];
   });
-  return layers.map((layer, id) =>
-    Float32Array.from(layer, (v, i) => (sum[i] ? (v * weights[id]) / sum[i] : Number(id === 0))),
-  );
+  // Avoid the iterable conversion and callback per pixel of TypedArray.from.
+  return layers.map((layer, id) => {
+    const result = new Float32Array(sum.length);
+    const weight = weights[id],
+      fallback = id === 0 ? 1 : 0;
+    for (let i = 0; i < sum.length; i++)
+      result[i] = sum[i] ? (layer[i] * weight) / sum[i] : fallback;
+    return result;
+  });
 }
 
 // Two separable box passes give a triangular kernel with finite support.
@@ -176,20 +182,34 @@ export function blur(input, w, h, r) {
   if (!r) return input;
   const tmp = new Float32Array(input.length),
     out = new Float32Array(input.length);
-  function pass(src, dst, n, lines, stride, next) {
-    for (let j = 0; j < lines; j++) {
-      const p = j * next;
+  // Keep one running double-precision sum per column, visiting both buffers
+  // in row-major order. Per-pixel arithmetic and Float32 rounding stay unchanged.
+  const sums = new Float64Array(w);
+  const divisor = 2 * r + 1;
+  for (let k = 0; k < 2; k++) {
+    const src = k ? out : input;
+    for (let p = 0; p < w * h; p += w) {
       let sum = src[p] * (r + 1);
-      for (let k = 1; k <= r; k++) sum += src[p + Math.min(n - 1, k) * stride];
-      for (let i = 0; i < n; i++) {
-        dst[p + i * stride] = sum / (2 * r + 1);
-        sum += src[p + Math.min(n - 1, i + r + 1) * stride] - src[p + Math.max(0, i - r) * stride];
+      for (let j = 1; j <= r; j++) sum += src[p + Math.min(w - 1, j)];
+      for (let x = 0; x < w; x++) {
+        tmp[p + x] = sum / divisor;
+        sum += src[p + Math.min(w - 1, x + r + 1)] - src[p + Math.max(0, x - r)];
       }
     }
-  }
-  for (let k = 0; k < 2; k++) {
-    pass(k ? out : input, tmp, w, h, 1, w);
-    pass(tmp, out, h, w, w, 1, h);
+    for (let x = 0; x < w; x++) sums[x] = tmp[x] * (r + 1);
+    for (let j = 1; j <= r; j++) {
+      const row = Math.min(h - 1, j) * w;
+      for (let x = 0; x < w; x++) sums[x] += tmp[row + x];
+    }
+    for (let y = 0; y < h; y++) {
+      const row = y * w,
+        enter = Math.min(h - 1, y + r + 1) * w,
+        leave = Math.max(0, y - r) * w;
+      for (let x = 0; x < w; x++) {
+        out[row + x] = sums[x] / divisor;
+        sums[x] += tmp[enter + x] - tmp[leave + x];
+      }
+    }
   }
   return out;
 }
@@ -219,7 +239,8 @@ export function fuse(base, read, layers, weights, w, h, feather) {
     let valid = null;
     for (let i = 0; i < diff.length; i++)
       if (src[i * 4 + 3] !== 255) {
-        valid = Float32Array.from(diff, (_, p) => src[p * 4 + 3] / 255);
+        valid = new Float32Array(diff.length);
+        for (let p = 0; p < diff.length; p++) valid[p] = src[p * 4 + 3] / 255;
         break;
       }
     for (let i = 0; i < diff.length; i++) diff[i] = ((diff[i] - ref[i]) * src[4 * i + 3]) / 255;
